@@ -1,4 +1,4 @@
-"""Vong lap chinh: kiem tra lich, gioi han, game moi vai giay."""
+"""Vong lap chinh: kiem tra lich, gioi han, game, va dong bo voi relay (neu da ghep doi)."""
 import logging
 import os
 import time
@@ -7,11 +7,13 @@ from datetime import datetime
 from . import config as C
 from . import games
 from . import platform_win as W
+from . import remote as R
 from . import rules
 from .usage import UsageStore
 
 TICK_SECONDS = 5
 LOCK_COOLDOWN = 30
+REMOTE_EVERY = 30
 
 
 def setup_logging(data_dir: str) -> None:
@@ -23,10 +25,36 @@ def setup_logging(data_dir: str) -> None:
     )
 
 
+def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
+    """Tra ve danh sach ack con can gui o lan sau. Loi mang khong lam dung vong lap."""
+    rc = R.load_config(os.path.join(data_dir, R.CONFIG_FILE))
+    if not rc:
+        return pending_acks
+    state_path = os.path.join(data_dir, R.STATE_FILE)
+    try:
+        client = R.Remote(rc["url"], rc["device_id"], rc["secret"])
+        rstatus = {
+            "date": today,
+            "used_minutes": int(u["seconds"] // 60),
+            "limit_minutes": cfg["daily_limit_minutes"] + u["bonus_minutes"],
+            "state": status,
+        }
+        commands = client.sync(rstatus, pending_acks)
+        state = R.load_state(state_path)
+        new_acks = R.apply_commands(commands, state, usage, today, W.lock_screen, logging.info)
+        R.save_state(state_path, state)
+        return new_acks
+    except R.RemoteError as e:
+        logging.warning("Khong dong bo duoc voi relay: %s", e)
+        return pending_acks
+
+
 def run(data_dir: str, once: bool = False) -> None:
     cfg_path = os.path.join(data_dir, "config.json")
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
     last_lock = 0.0
+    last_remote = 0.0
+    pending_acks = []
     warned_day = None
     warned = False
 
@@ -39,8 +67,7 @@ def run(data_dir: str, once: bool = False) -> None:
             status, remaining = rules.decide(now, cfg, u["seconds"], u["bonus_minutes"])
 
             if cfg["blocked_games"]:
-                killed = games.kill_blocked(cfg["blocked_games"])
-                for name in killed:
+                for name in games.kill_blocked(cfg["blocked_games"]):
                     logging.info("Da dong game bi chan: %s", name)
 
             if status == "ok":
@@ -58,6 +85,11 @@ def run(data_dir: str, once: bool = False) -> None:
                     logging.info("Khoa may: %s", status)
                     W.lock_screen()
                     last_lock = time.time()
+
+            if time.time() - last_remote >= REMOTE_EVERY:
+                last_remote = time.time()
+                u = usage.today(today)
+                pending_acks = _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks)
         except Exception:
             logging.exception("Loi trong vong lap")
 

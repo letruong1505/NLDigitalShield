@@ -1,8 +1,10 @@
 # Nam Linh Digital Shield - v1.0 (Windows, cục bộ)
 
-Phiên bản hiện tại: 1.1.0
+Phiên bản hiện tại: 1.1.0. Hướng dẫn thử nghiệm chi tiết: xem `TESTING.md`.
 
 Thay đổi v1.1:
+- Ghép đôi với relay Cloudflare Worker (`cloudflare/`), không cần VPS. Phụ huynh duyệt yêu cầu xin giờ, cộng giờ, khóa máy từ trang web trên điện thoại.
+- Lệnh mới: `pair <url>`, `unpair`, `request <phút>`.
 - Hỗ trợ khung giờ qua đêm, ví dụ 22:00 đến 06:00. Phần sáng của khung đêm hôm trước vẫn được tính.
 - GitHub Actions tự chạy kiểm thử và build `NamLinhShield.exe` cho mỗi lần push lên `main` (xem `.github/workflows/build-windows.yml`). File exe nằm ở mục Artifacts của lần chạy.
 

@@ -1,13 +1,17 @@
-"""Giao dien dong lenh. Phu huynh dung cac lenh status / grant / set-limit / block-game.
-Chay dich vu:  NamLinhShield.exe run
+"""Giao dien dong lenh.
+
+Phu huynh:  set-password, grant, set-limit, block-game, unblock-game, status, pair, unpair
+Con/may:    run (dich vu), request <phut> (xin them gio)
 """
 import argparse
 import getpass
 import os
+import socket
 import sys
 from datetime import datetime
 
 from . import config as C
+from . import remote as R
 from . import service
 from .usage import UsageStore
 
@@ -35,7 +39,7 @@ def main(argv=None) -> None:
     sub.add_parser("run", help="Chay dich vu giam sat")
     sub.add_parser("status", help="Xem thoi gian da dung hom nay")
     sub.add_parser("set-password", help="Dat hoac doi mat khau phu huynh")
-    g = sub.add_parser("grant", help="Cong them phut cho hom nay")
+    g = sub.add_parser("grant", help="Cong them phut cho hom nay (tai may)")
     g.add_argument("minutes", type=int)
     s = sub.add_parser("set-limit", help="Dat gioi han phut moi ngay")
     s.add_argument("minutes", type=int)
@@ -43,10 +47,16 @@ def main(argv=None) -> None:
     b.add_argument("exe")
     u = sub.add_parser("unblock-game", help="Bo ten tien trinh khoi danh sach chan")
     u.add_argument("exe")
+    p = sub.add_parser("pair", help="Ghep may voi relay Cloudflare (phu huynh nhap token)")
+    p.add_argument("url", help="Dia chi Worker, vi du https://namlinh-shield-relay.<ten>.workers.dev")
+    sub.add_parser("unpair", help="Huy ghep may voi relay (can mat khau phu huynh)")
+    r = sub.add_parser("request", help="Xin them gio tu may con (gui cho phu huynh duyet)")
+    r.add_argument("minutes", type=int)
     args = ap.parse_args(argv)
 
     base = data_dir()
     cfg_path = os.path.join(base, "config.json")
+    remote_path = os.path.join(base, R.CONFIG_FILE)
     cfg = C.load(cfg_path)
 
     if args.cmd == "run":
@@ -89,6 +99,33 @@ def main(argv=None) -> None:
                                 if x.lower() != args.exe.lower()]
         C.save(cfg_path, cfg)
         print(f"Da bo chan: {args.exe}")
+    elif args.cmd == "pair":
+        if not cfg.get("password"):
+            sys.exit("Hay dat mat khau truoc: NamLinhShield.exe set-password")
+        require_password(cfg)
+        parent_token = getpass.getpass("Token phu huynh (nhap tren relay): ")
+        creds = R.new_device_credentials()
+        name = f"{os.environ.get('USERNAME', 'may-con')}@{socket.gethostname()}"[:60]
+        try:
+            R.register(args.url, parent_token, creds["device_id"], creds["secret"], name)
+        except R.RemoteError as e:
+            sys.exit(f"Ghep doi that bai: {e}")
+        R.save_config(remote_path, {"url": args.url.rstrip("/"), **creds})
+        print(f"Da ghep doi. Ma may: {creds['device_id']}")
+    elif args.cmd == "unpair":
+        require_password(cfg)
+        if os.path.exists(remote_path):
+            os.remove(remote_path)
+        print("Da huy ghep doi.")
+    elif args.cmd == "request":
+        rc = R.load_config(remote_path)
+        if not rc:
+            sys.exit("May chua ghep doi voi relay. Nho phu huynh chay: NamLinhShield.exe pair <url>")
+        try:
+            R.Remote(rc["url"], rc["device_id"], rc["secret"]).request_minutes(args.minutes)
+        except (R.RemoteError, ValueError) as e:
+            sys.exit(f"Gui yeu cau that bai: {e}")
+        print(f"Da gui yeu cau xin {args.minutes} phut. Cho phu huynh duyet.")
 
 
 if __name__ == "__main__":

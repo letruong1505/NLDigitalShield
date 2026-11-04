@@ -1,0 +1,9 @@
+name = "namlinh-shield-relay"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+# Tao KV truoc:  npx wrangler kv namespace create NLS_KV
+# Roi dan id tra ve vao day:
+[[kv_namespaces]]
+binding = "NLS_KV"
+id = "THAY_BANG_ID_KV"

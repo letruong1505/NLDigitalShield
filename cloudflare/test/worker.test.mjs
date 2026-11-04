@@ -1,0 +1,119 @@
+// Chay: node --test cloudflare/test/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/worker.js";
+import { makeEnv } from "./local-server.mjs";
+
+const PARENT = "parent-secret";
+const DEV = "dev-0123456789ab";
+const SECRET = "s".repeat(43);
+
+async function call(env, method, path, { token, device, secret, body } = {}) {
+  const headers = { "content-type": "application/json" };
+  if (token) headers.authorization = "Bearer " + token;
+  if (device) headers["x-device-id"] = device;
+  if (secret) headers.authorization = "Bearer " + secret;
+  const req = new Request("https://relay.test" + path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const res = await worker.fetch(req, env);
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+
+async function setup() {
+  const env = makeEnv(PARENT);
+  const r = await call(env, "POST", "/api/device/register", {
+    token: PARENT, body: { device_id: DEV, secret: SECRET, name: "May Nam" },
+  });
+  assert.equal(r.status, 200);
+  return env;
+}
+
+test("register yeu cau token phu huynh", async () => {
+  const env = makeEnv(PARENT);
+  const r = await call(env, "POST", "/api/device/register", {
+    token: "sai", body: { device_id: DEV, secret: SECRET },
+  });
+  assert.equal(r.status, 401);
+});
+
+test("register tu choi device_id va secret khong hop le", async () => {
+  const env = makeEnv(PARENT);
+  let r = await call(env, "POST", "/api/device/register", { token: PARENT, body: { device_id: "abc", secret: SECRET } });
+  assert.equal(r.status, 400);
+  r = await call(env, "POST", "/api/device/register", { token: PARENT, body: { device_id: DEV, secret: "ngan" } });
+  assert.equal(r.status, 400);
+});
+
+test("sync can secret dung", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/device/sync", { device: DEV, secret: "wrong".padEnd(43, "x"), body: {} });
+  assert.equal(r.status, 401);
+  const ok = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: { status: { date: "2026-11-04", used_minutes: 30, limit_minutes: 120, state: "ok" } } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.data.commands, []);
+});
+
+test("xin gio -> phu huynh duyet -> may con nhan lenh -> ack thi lenh bien mat", async () => {
+  const env = await setup();
+  let r = await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { minutes: 15 } });
+  assert.equal(r.status, 200);
+
+  let list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  const req = list.data.devices[0].requests[0];
+  assert.equal(req.minutes, 15);
+
+  r = await call(env, "POST", "/api/parent/command", {
+    token: PARENT, body: { device_id: DEV, type: "grant_minutes", minutes: 15, request_id: req.id },
+  });
+  assert.equal(r.status, 200);
+
+  list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(list.data.devices[0].requests.length, 0, "yeu cau da duoc xu ly");
+
+  let sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(sync.data.commands.length, 1);
+  assert.equal(sync.data.commands[0].type, "grant_minutes");
+  const cmdId = sync.data.commands[0].id;
+
+  sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: { acks: [cmdId] } });
+  assert.equal(sync.data.commands.length, 0, "lenh da ack phai bien mat");
+});
+
+test("tu choi yeu cau khong tao lenh", async () => {
+  const env = await setup();
+  await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { minutes: 60 } });
+  const list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  const id = list.data.devices[0].requests[0].id;
+  await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "deny_request", request_id: id } });
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(sync.data.commands.length, 0);
+});
+
+test("khoa ngay gui lenh lock_now", async () => {
+  const env = await setup();
+  await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "lock_now" } });
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(sync.data.commands[0].type, "lock_now");
+});
+
+test("cong gio ngoai khoang 1-240 bi tu choi", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "grant_minutes", minutes: 9999 } });
+  assert.equal(r.status, 400);
+});
+
+test("loai lenh la bi tu choi", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "wipe_disk" } });
+  assert.equal(r.status, 400);
+});
+
+test("trang chu tra ve HTML", async () => {
+  const env = makeEnv(PARENT);
+  const res = await worker.fetch(new Request("https://relay.test/"), env);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+});
