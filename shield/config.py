@@ -1,0 +1,61 @@
+"""Doc/ghi cau hinh va mat khau phu huynh."""
+import copy
+import hashlib
+import hmac
+import json
+import os
+
+from .rules import parse_hm
+
+PBKDF2_ITERATIONS = 200_000
+
+DEFAULT = {
+    "daily_limit_minutes": 120,
+    "schedule": {str(i): {"start": "07:00", "end": "21:00"} for i in range(7)},
+    "blocked_games": [],
+    "warn_before_minutes": 5,
+    "password": None,
+}
+
+
+def validate(cfg: dict) -> dict:
+    if not isinstance(cfg.get("daily_limit_minutes"), int) or cfg["daily_limit_minutes"] < 0:
+        raise ValueError("daily_limit_minutes phai la so nguyen >= 0")
+    for day, rules in cfg["schedule"].items():
+        if day not in {str(i) for i in range(7)}:
+            raise ValueError(f"Ngay khong hop le: {day}")
+        if rules is not None:
+            parse_hm(rules["start"])
+            parse_hm(rules["end"])
+    return cfg
+
+
+def load(path: str) -> dict:
+    cfg = copy.deepcopy(DEFAULT)
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            cfg.update(json.load(f))
+    return validate(cfg)
+
+
+def save(path: str, cfg: dict) -> None:
+    validate(cfg)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def hash_password(password: str) -> dict:
+    salt = os.urandom(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return {"salt": salt.hex(), "hash": dk.hex(), "iter": PBKDF2_ITERATIONS}
+
+
+def check_password(password: str, stored) -> bool:
+    if not stored:
+        return False
+    dk = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(stored["salt"]), stored["iter"]
+    )
+    return hmac.compare_digest(dk.hex(), stored["hash"])
