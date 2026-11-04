@@ -3,6 +3,7 @@ import sys
 import threading
 
 IS_WIN = sys.platform == "win32"
+_mutex_handle = None
 
 
 def is_locked() -> bool:
@@ -39,3 +40,15 @@ def notify(title: str, text: str) -> None:
         ctypes.windll.user32.MessageBoxW(0, text, title, MB_OK | MB_ICONWARNING | MB_TOPMOST)
 
     threading.Thread(target=_show, daemon=True).start()
+
+
+def acquire_single_instance(name: str = "Local\\NamLinhShieldService") -> bool:
+    """Tra ve False neu da co mot dich vu khac dang chay. Tranh dem gio hai lan."""
+    global _mutex_handle
+    if not IS_WIN:
+        return True
+    import ctypes
+    kernel32 = ctypes.windll.kernel32
+    ERROR_ALREADY_EXISTS = 183
+    _mutex_handle = kernel32.CreateMutexW(None, False, name)
+    return kernel32.GetLastError() != ERROR_ALREADY_EXISTS

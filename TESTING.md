@@ -157,6 +157,53 @@ Chạy lệnh này trong thư mục `cloudflare`.
 
 ---
 
+## E. Thử nghiệm giao diện (v1.2) - dành cho phụ huynh
+
+Từ v1.2, phụ huynh không cần gõ lệnh. Chỉ cần mở file `NamLinhShield.exe` bằng cách nhấp đúp.
+
+### E0. Lần đầu (làm một lần trên máy con)
+
+1. Chuột phải `NamLinhShield.exe`, chọn **Run as administrator**. Cần quyền này để tạo thư mục `%PROGRAMDATA%\NamLinhShield`.
+2. Cửa sổ "Thiết lập lần đầu" hiện ra. Điền:
+   - Mật khẩu phụ huynh (tối thiểu 6 ký tự) và nhập lại.
+   - Giới hạn mỗi ngày (phút), giờ bắt đầu và giờ kết thúc (HH:MM).
+   - Game cần chặn, mỗi dòng một tên, ví dụ `Roblox.exe`.
+   - Địa chỉ relay và token phụ huynh (có thể để trống, ghép sau).
+   - Tích "Tự chạy khi con đăng nhập Windows" nếu muốn.
+3. Bấm **Hoàn tất**. Dịch vụ chạy nền ngay. Lần đăng nhập sau, dịch vụ tự chạy.
+
+### E1. Các ca thử giao diện
+
+| Ca | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| G1 Thiết lập | Điền đủ, bấm Hoàn tất | Hiện "Đã thiết lập". Mở lại app thấy 2 tab: "Xin thêm giờ" và "Phụ huynh". |
+| G2 Mật khẩu sai | Tab Phụ huynh, nhập sai, bấm Mở khóa | Hiện "Sai mật khẩu." |
+| G3 Mở khóa | Nhập đúng, bấm Mở khóa | Hiện form cài đặt: giới hạn, giờ, game, ghép relay, cộng giờ, đổi mật khẩu. |
+| G4 Lưu cài đặt | Đổi giới hạn, bấm Lưu | Hiện "Đã lưu cài đặt". Chạy lại `status` thấy giới hạn mới. |
+| G5 Cộng giờ | Nhập 15, bấm Cộng | Hiện "Đã cộng 15 phút hôm nay". |
+| G6 Xin giờ từ con | Tab "Xin thêm giờ", bấm "Gửi yêu cầu" (cần máy đã ghép relay) | Hiện "Đã gửi yêu cầu". Trang điện thoại hiện yêu cầu. |
+| G7 Xin giờ khi chưa ghép | Hủy ghép rồi thử xin giờ | Hiện "Máy này chưa ghép với điện thoại phụ huynh." |
+| G8 Ghép relay sau | Tab Phụ huynh, nhập URL và token, bấm Ghép | Hiện "Đã ghép đôi". Máy xuất hiện trên trang điện thoại. |
+| G9 Tự khởi động | Tích/bỏ tích ô tự khởi động, đăng xuất rồi đăng nhập lại | Khi bật, dịch vụ tự chạy. File `NamLinhShield.bat` có trong thư mục Startup. |
+| G10 Chạy hai lần | Mở thêm một dịch vụ `run` khi đã có một cái chạy | Dịch vụ thứ hai tự thoát, không đếm giờ hai lần. |
+
+Ghi chú G10: nếu muốn kiểm tra thủ công, mở PowerShell chạy `NamLinhShield.exe run` hai lần. Lần thứ hai in "Dich vu da dang chay. Thoat.".
+
+### E2. Test giao diện trên máy phát triển (Linux)
+
+```
+xvfb-run -a /usr/bin/python3.12 -m unittest tests.test_gui -v
+```
+Mong đợi: 3 test OK. Trên Windows có màn hình, chỉ cần `python -m unittest tests.test_gui -v`.
+
+## Giới hạn đã biết (v1.2)
+
+- Lịch hiện đặt chung cho cả 7 ngày. Muốn khác nhau từng ngày, sửa `config.json` trực tiếp.
+- Lần đầu phải chạy với quyền Administrator để tạo thư mục dữ liệu.
+- Dịch vụ chạy trong phiên của tài khoản con nên con có thể tắt tiến trình trong Task Manager.
+- Giao diện chưa được kiểm tra trên Windows thật. Mới test trên Linux với Xvfb.
+- Tự khởi động dùng thư mục Startup của người dùng, không chống được việc con xóa file `.bat`. Đây là giới hạn của bản v1.x.
+
 ## Giới hạn đã biết (v1.1)
 
 - **Tài khoản con đọc được `remote.json`.** Khóa máy nằm trong file này. Nếu con đọc được, con có thể gửi trạng thái giả lên relay. Đây là giới hạn của việc chạy dịch vụ dưới tài khoản con. Khắc phục đầy đủ cần chạy như dịch vụ hệ thống, làm ở bản sau.

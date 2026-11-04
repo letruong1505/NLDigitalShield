@@ -1,6 +1,11 @@
 # Nam Linh Digital Shield - v1.0 (Windows, cục bộ)
 
-Phiên bản hiện tại: 1.1.0. Hướng dẫn thử nghiệm chi tiết: xem `TESTING.md`.
+Phiên bản hiện tại: 1.2.0. Hướng dẫn thử nghiệm chi tiết: xem `TESTING.md`.
+
+Thay đổi v1.2:
+- Giao diện tkinter: nhấp đúp `NamLinhShield.exe` để mở. Thiết lập lần đầu, tab xin giờ cho con, tab cài đặt cho phụ huynh (có mật khẩu).
+- Tự khởi động khi con đăng nhập, không cần gõ `schtasks`.
+- Chỉ một dịch vụ chạy tại một thời điểm (tránh đếm giờ hai lần).
 
 Thay đổi v1.1:
 - Ghép đôi với relay Cloudflare Worker (`cloudflare/`), không cần VPS. Phụ huynh duyệt yêu cầu xin giờ, cộng giờ, khóa máy từ trang web trên điện thoại.

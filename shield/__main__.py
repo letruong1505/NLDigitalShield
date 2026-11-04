@@ -11,6 +11,7 @@ import sys
 from datetime import datetime
 
 from . import config as C
+from . import platform_win as W
 from . import remote as R
 from . import service
 from .usage import UsageStore
@@ -34,6 +35,17 @@ def require_password(cfg: dict) -> None:
 
 
 def main(argv=None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        # Nhan dup file exe khong kem tham so: mo giao dien.
+        from . import gui
+        try:
+            base = data_dir()
+        except OSError:
+            sys.exit("Khong tao duoc thu muc du lieu. Chay lai voi quyen Administrator.")
+        gui.launch(base)
+        return
+
     ap = argparse.ArgumentParser(prog="NamLinhShield")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run", help="Chay dich vu giam sat")
@@ -60,6 +72,9 @@ def main(argv=None) -> None:
     cfg = C.load(cfg_path)
 
     if args.cmd == "run":
+        if not W.acquire_single_instance():
+            print("Dich vu da dang chay. Thoat.")
+            return
         service.setup_logging(base)
         service.run(base)
     elif args.cmd == "status":
