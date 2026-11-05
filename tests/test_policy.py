@@ -105,6 +105,7 @@ class BlocklistTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             cfg = C.load("/nonexistent/c.json")
             cfg["block_youtube"] = False
+            cfg["block_shorts"] = False
             cfg["block_gambling"] = False
             self.assertEqual(blocklist.domains_for(cfg, d), [])
 
