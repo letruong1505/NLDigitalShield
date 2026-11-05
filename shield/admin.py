@@ -6,7 +6,7 @@ from . import blocklist
 from . import platform_win as W
 from . import policy
 
-PROTECTED_FILES = ["config.json", "remote.json", "extra_blocklist.txt"]
+PROTECTED_FILES = ["config.json", "remote.json", "telegram.json", "extra_blocklist.txt"]
 
 
 def secure_data_dir(base: str) -> None:

@@ -17,6 +17,8 @@ DEFAULT = {
     "block_youtube": True,
     "block_shorts": True,
     "block_gambling": True,
+    "screenshot_games": [],
+    "screenshot_every_minutes": 5,
     "password": None,
 }
 
@@ -27,6 +29,11 @@ def validate(cfg: dict) -> dict:
     for key in ("block_youtube", "block_shorts", "block_gambling"):
         if not isinstance(cfg.get(key), bool):
             raise ValueError(f"{key} phai la true hoac false")
+    if not isinstance(cfg.get("screenshot_every_minutes"), int) or not 1 <= cfg["screenshot_every_minutes"] <= 60:
+        raise ValueError("screenshot_every_minutes phai la so nguyen tu 1 den 60")
+    games = cfg.get("screenshot_games")
+    if not isinstance(games, list) or not all(isinstance(g, str) for g in games):
+        raise ValueError("screenshot_games phai la danh sach ten tien trinh")
     for day, rules in cfg["schedule"].items():
         if day not in {str(i) for i in range(7)}:
             raise ValueError(f"Ngay khong hop le: {day}")

@@ -1,6 +1,7 @@
 """Vong lap chinh: lich, gioi han, game, chinh sach trinh duyet, canh bao, va dong bo relay."""
 import logging
 import os
+import threading
 import time
 from datetime import datetime
 
@@ -11,6 +12,7 @@ from . import platform_win as W
 from . import policy
 from . import remote as R
 from . import rules
+from . import screenshot as S
 from .usage import UsageStore
 
 TICK_SECONDS = 5
@@ -58,6 +60,31 @@ def _sync_policy(data_dir, cfg):
         logging.info("Da cap nhat chinh sach chan (%d ten mien)", len(domains))
 
 
+def _screenshot_tick(data_dir, cfg, state):
+    """Khi game duoc theo doi dang chay, chup va gui anh theo chu ky.
+
+    Chup o luong rieng de khong lam tre vong lap. state["last"] la thoi diem chup gan nhat.
+    """
+    running = S.game_running(cfg["screenshot_games"]) and not W.is_locked()
+    if not running:
+        state["last"] = 0.0  # lan choi sau se chup ngay tu dau
+        return
+    if state.get("thread") and state["thread"].is_alive():
+        return
+    if time.time() - state["last"] < cfg["screenshot_every_minutes"] * 60:
+        return
+    if S.load_config(data_dir) is None:
+        return
+    state["last"] = time.time()
+    # Bao cho con biet truoc khi chup, dung la thong bao da hua trong quy dinh.
+    W.notify_corner("Nam Linh Digital Shield",
+                    "Màn hình đang được chụp gửi phụ huynh theo cài đặt. Cảm ơn con.")
+    caption = f"Nam Linh: {datetime.now().strftime('%H:%M %d/%m/%Y')}"
+    t = threading.Thread(target=S.snap_and_send, args=(data_dir, caption), daemon=True)
+    state["thread"] = t
+    t.start()
+
+
 def run(data_dir: str, once: bool = False) -> None:
     cfg_path = os.path.join(data_dir, "config.json")
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
@@ -66,6 +93,7 @@ def run(data_dir: str, once: bool = False) -> None:
     last_policy = 0.0
     pending_acks = []
     warned = False
+    shot_state = {"last": 0.0, "thread": None}
 
     while True:
         try:
@@ -100,6 +128,9 @@ def run(data_dir: str, once: bool = False) -> None:
                     logging.info("Khoa may: %s", status)
                     W.lock_screen()
                     last_lock = time.time()
+
+            if cfg["screenshot_games"]:
+                _screenshot_tick(data_dir, cfg, shot_state)
 
             if time.time() - last_remote >= REMOTE_EVERY:
                 last_remote = time.time()
