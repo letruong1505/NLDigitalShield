@@ -80,7 +80,14 @@ class BlocklistTest(unittest.TestCase):
             doms = blocklist.domains_for(C.load("/nonexistent/c.json"), d)
             self.assertIn("youtube.com", doms)
             self.assertIn("youtu.be", doms)
-            self.assertGreater(len(doms), 4000)
+            self.assertLessEqual(len(doms), blocklist.MAX_POLICY_ENTRIES)
+            self.assertEqual(len(doms), blocklist.MAX_POLICY_ENTRIES)
+            self.assertGreater(blocklist.total_available(C.load("/nonexistent/c.json"), d), 4000)
+
+    def test_youtube_survives_the_cap(self):
+        with tempfile.TemporaryDirectory() as d:
+            doms = blocklist.domains_for(C.load("/nonexistent/c.json"), d)
+            self.assertEqual(doms[:3], ["youtube.com", "youtu.be", "youtube-nocookie.com"])
 
     def test_shorts_only_mode_keeps_youtube_open(self):
         with tempfile.TemporaryDirectory() as d:

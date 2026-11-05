@@ -28,16 +28,22 @@ def read_domains(path: str) -> list:
     return out
 
 
-def domains_for(cfg: dict, data_dir: str) -> list:
-    """Tra ve danh sach ten mien da loai trung, theo cai dat trong cfg."""
+MAX_POLICY_ENTRIES = 1000  # Chrome/Edge bo qua ca chinh sach neu danh sach vuot gioi han
+
+
+def domains_for(cfg: dict, data_dir: str, limit: int = MAX_POLICY_ENTRIES) -> list:
+    """Tra ve danh sach ten mien da loai trung, theo cai dat trong cfg, toi da `limit` muc.
+
+    Thu tu uu tien: YouTube/Shorts, danh sach bo sung cua phu huynh, cuoi cung la web ca do.
+    """
     domains = []
     if cfg.get("block_youtube", True):
         domains += YOUTUBE_DOMAINS
     elif cfg.get("block_shorts", True):
         domains += SHORTS_PATHS
+    domains += read_domains(os.path.join(data_dir, EXTRA_FILE))
     if cfg.get("block_gambling", True):
         domains += read_domains(os.path.join(HERE, "data", "gambling.txt"))
-    domains += read_domains(os.path.join(data_dir, EXTRA_FILE))
 
     seen = set()
     result = []
@@ -45,4 +51,9 @@ def domains_for(cfg: dict, data_dir: str) -> list:
         if d not in seen:
             seen.add(d)
             result.append(d)
-    return result
+    return result[:limit]
+
+
+def total_available(cfg: dict, data_dir: str) -> int:
+    """So ten mien muon chan truoc khi cat theo gioi han (de bao cho phu huynh biet)."""
+    return len(domains_for(cfg, data_dir, limit=10**9))
