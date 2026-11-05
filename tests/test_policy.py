@@ -82,6 +82,25 @@ class BlocklistTest(unittest.TestCase):
             self.assertIn("youtu.be", doms)
             self.assertGreater(len(doms), 4000)
 
+    def test_shorts_only_mode_keeps_youtube_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = C.load("/nonexistent/c.json")
+            cfg["block_youtube"] = False
+            cfg["block_gambling"] = False
+            cfg["block_shorts"] = True
+            doms = blocklist.domains_for(cfg, d)
+            self.assertIn("youtube.com/shorts", doms)
+            self.assertNotIn("youtube.com", doms)
+            self.assertNotIn("youtu.be", doms)
+
+    def test_full_block_already_covers_shorts(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = C.load("/nonexistent/c.json")
+            cfg["block_gambling"] = False
+            doms = blocklist.domains_for(cfg, d)
+            self.assertIn("youtube.com", doms)
+            self.assertNotIn("youtube.com/shorts", doms)
+
     def test_switches_disable_each_source(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = C.load("/nonexistent/c.json")

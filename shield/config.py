@@ -15,6 +15,7 @@ DEFAULT = {
     "blocked_games": [],
     "warn_before_minutes": 5,
     "block_youtube": True,
+    "block_shorts": True,
     "block_gambling": True,
     "password": None,
 }
@@ -23,7 +24,7 @@ DEFAULT = {
 def validate(cfg: dict) -> dict:
     if not isinstance(cfg.get("daily_limit_minutes"), int) or cfg["daily_limit_minutes"] < 0:
         raise ValueError("daily_limit_minutes phai la so nguyen >= 0")
-    for key in ("block_youtube", "block_gambling"):
+    for key in ("block_youtube", "block_shorts", "block_gambling"):
         if not isinstance(cfg.get(key), bool):
             raise ValueError(f"{key} phai la true hoac false")
     for day, rules in cfg["schedule"].items():

@@ -252,3 +252,11 @@ python -m unittest discover -s tests -v
 xvfb-run -a /usr/bin/python3.12 -m unittest tests.test_gui -v
 ```
 Mong đợi: 46 test (4 bỏ qua trên Linux), và 3 test giao diện đều OK.
+
+### F4. Chỉ chặn Shorts, cho phép xem YouTube (chế độ học tập)
+
+1. Trong tab Phụ huynh, bỏ tích "Chặn YouTube hoàn toàn", giữ tích "Chặn YouTube Shorts", bấm Lưu.
+2. Chạy lại **Áp chính sách cấp máy** bằng Administrator, khởi động lại Chrome và Edge.
+3. Ca thử: vào `youtube.com/shorts/...` bị chặn; vào `youtube.com/watch?v=...` (video học) mở bình thường.
+
+Lưu ý: chặn Shorts bằng địa chỉ có thể chưa chặn được Shorts nhúng trong trang khác hoặc ứng dụng YouTube trên điện thoại. Cần kiểm tra ca này trên máy thật.

@@ -221,8 +221,11 @@ class App(tk.Tk):
         t_games.pack(fill="x")
         t_games.insert("1.0", "\n".join(self.cfg["blocked_games"]))
         v_yt = tk.BooleanVar(value=self.cfg.get("block_youtube", True))
+        v_shorts = tk.BooleanVar(value=self.cfg.get("block_shorts", True))
         v_gb = tk.BooleanVar(value=self.cfg.get("block_gambling", True))
-        ttk.Checkbutton(f, text="Chặn YouTube trong trình duyệt", variable=v_yt).pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(f, text="Chặn YouTube hoàn toàn (tắt nếu chỉ muốn chặn Shorts)",
+                        variable=v_yt).pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(f, text="Chặn YouTube Shorts", variable=v_shorts).pack(anchor="w")
         ttk.Checkbutton(f, text="Chặn trang web cá độ", variable=v_gb).pack(anchor="w")
         msg = ttk.Label(f, text="", wraplength=430)
 
@@ -231,6 +234,7 @@ class App(tk.Tk):
                 new = S.apply_changes(self.cfg, v_limit.get(), v_start.get(), v_end.get(),
                                       t_games.get("1.0", "end"))
                 new["block_youtube"] = bool(v_yt.get())
+                new["block_shorts"] = bool(v_shorts.get())
                 new["block_gambling"] = bool(v_gb.get())
                 self.cfg = C.validate(new)
                 C.save(self.cfg_path, self.cfg)

@@ -11,6 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRA_FILE = "extra_blocklist.txt"
 
 YOUTUBE_DOMAINS = ["youtube.com", "youtu.be", "youtube-nocookie.com"]
+# Chi chan Shorts, de con van xem YouTube binh thuong (dung khi block_youtube = false).
+SHORTS_PATHS = ["youtube.com/shorts", "www.youtube.com/shorts", "m.youtube.com/shorts"]
 
 
 def read_domains(path: str) -> list:
@@ -31,6 +33,8 @@ def domains_for(cfg: dict, data_dir: str) -> list:
     domains = []
     if cfg.get("block_youtube", True):
         domains += YOUTUBE_DOMAINS
+    elif cfg.get("block_shorts", True):
+        domains += SHORTS_PATHS
     if cfg.get("block_gambling", True):
         domains += read_domains(os.path.join(HERE, "data", "gambling.txt"))
     domains += read_domains(os.path.join(data_dir, EXTRA_FILE))
