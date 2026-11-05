@@ -62,6 +62,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("pair", help="Ghep may voi relay Cloudflare (phu huynh nhap token)")
     p.add_argument("url", help="Dia chi Worker, vi du https://namlinh-shield-relay.<ten>.workers.dev")
     sub.add_parser("unpair", help="Huy ghep may voi relay (can mat khau phu huynh)")
+    sub.add_parser("admin-setup", help="Chay bang Administrator: khoa thu muc du lieu va ap chinh sach chan cap may")
     r = sub.add_parser("request", help="Xin them gio tu may con (gui cho phu huynh duyet)")
     r.add_argument("minutes", type=int)
     args = ap.parse_args(argv)
@@ -132,6 +133,15 @@ def main(argv=None) -> None:
         if os.path.exists(remote_path):
             os.remove(remote_path)
         print("Da huy ghep doi.")
+    elif args.cmd == "admin-setup":
+        from . import admin
+        try:
+            admin.secure_data_dir(base)
+            count = admin.apply_machine_policy(base, cfg)
+        except PermissionError as e:
+            sys.exit(str(e))
+        print(f"Da khoa thu muc du lieu va ap chinh sach chan {count} ten mien cho Chrome va Edge.")
+        print("Khoi dong lai trinh duyet de chinh sach co hieu luc.")
     elif args.cmd == "request":
         rc = R.load_config(remote_path)
         if not rc:

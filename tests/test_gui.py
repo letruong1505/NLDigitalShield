@@ -32,11 +32,17 @@ class GuiTest(unittest.TestCase):
         self.infos = []
         gui.messagebox.showinfo = lambda title, text: self.infos.append(text)
         gui.messagebox.askyesno = lambda *a, **k: True
+        # Sandbox chay bang root (la admin tren Linux): ep ve tai khoan thuong de test nhanh user
+        from shield import platform_win as PW
+        self._PW = PW
+        self._orig_admin = PW.is_admin
+        PW.is_admin = lambda: False
 
     def tearDown(self):
         gui.start_service = self._orig_start
         gui.messagebox.showinfo = self._orig_info
         gui.messagebox.askyesno = self._orig_ask
+        self._PW.is_admin = self._orig_admin
         self.tmp.cleanup()
 
     def test_first_run_setup_saves_config_and_starts_service(self):

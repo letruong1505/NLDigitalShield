@@ -136,6 +136,24 @@ class App(tk.Tk):
             except R.RemoteError as e:
                 relay_note = f"\n\nChưa ghép được relay ({e}). Bạn có thể ghép lại trong tab Phụ huynh."
 
+        from . import admin
+        from . import platform_win as PW
+        if PW.is_admin():
+            # Chay bang quyen Administrator: khoa thu muc du lieu va ap chinh sach cap may.
+            # Dich vu phai chay trong tai khoan con, nen KHONG khoi dong o day.
+            try:
+                admin.secure_data_dir(self.base)
+                count = admin.apply_machine_policy(self.base, self.cfg)
+                admin_note = f"Đã áp chính sách chặn cho {count} tên miền."
+            except (PermissionError, subprocess.CalledProcessError) as e:
+                admin_note = f"Chưa áp được chính sách cấp máy: {e}"
+            messagebox.showinfo(
+                "Xong",
+                admin_note + "\n\nBây giờ đăng nhập tài khoản con và mở lại app để bật dịch vụ." + relay_note,
+            )
+            self.show_home()
+            return
+
         if self.v_startup.get() and _exe_path():
             SU.install(SU.startup_folder(), _exe_path(), self.base)
         start_service(self.base)
@@ -202,18 +220,35 @@ class App(tk.Tk):
         t_games = tk.Text(f, height=4)
         t_games.pack(fill="x")
         t_games.insert("1.0", "\n".join(self.cfg["blocked_games"]))
+        v_yt = tk.BooleanVar(value=self.cfg.get("block_youtube", True))
+        v_gb = tk.BooleanVar(value=self.cfg.get("block_gambling", True))
+        ttk.Checkbutton(f, text="Chặn YouTube trong trình duyệt", variable=v_yt).pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(f, text="Chặn trang web cá độ", variable=v_gb).pack(anchor="w")
         msg = ttk.Label(f, text="", wraplength=430)
 
         def save():
             try:
-                self.cfg = S.apply_changes(self.cfg, v_limit.get(), v_start.get(), v_end.get(),
-                                           t_games.get("1.0", "end"))
+                new = S.apply_changes(self.cfg, v_limit.get(), v_start.get(), v_end.get(),
+                                      t_games.get("1.0", "end"))
+                new["block_youtube"] = bool(v_yt.get())
+                new["block_gambling"] = bool(v_gb.get())
+                self.cfg = C.validate(new)
                 C.save(self.cfg_path, self.cfg)
-                msg.config(text="Đã lưu cài đặt.")
+                msg.config(text="Đã lưu cài đặt. Chính sách trình duyệt sẽ cập nhật trong vài phút.")
             except (ValueError, PermissionError) as e:
                 msg.config(text=str(e))
 
         ttk.Button(f, text="Lưu cài đặt", command=save).pack(anchor="e", pady=6)
+
+        def apply_admin():
+            from . import admin
+            try:
+                count = admin.apply_machine_policy(self.base, self.cfg)
+                msg.config(text=f"Đã áp chính sách cấp máy cho {count} tên miền. Khởi động lại trình duyệt.")
+            except (PermissionError, subprocess.CalledProcessError) as e:
+                msg.config(text="Cần chạy app bằng quyền Administrator để áp chính sách cấp máy.")
+
+        ttk.Button(f, text="Áp chính sách cấp máy (cần Administrator)", command=apply_admin).pack(anchor="e")
 
         ttk.Separator(f).pack(fill="x", pady=8)
         ttk.Label(f, text="Cộng thêm giờ hôm nay").pack(anchor="w")

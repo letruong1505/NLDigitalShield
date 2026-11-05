@@ -25,7 +25,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Build exe
-        run: python -m PyInstaller --onefile --console --name NamLinhShield run_shield.py
+        run: python -m PyInstaller --onefile --console --name NamLinhShield --add-data "shield\data;shield\data" run_shield.py
 
       - uses: actions/upload-artifact@v4
         with:

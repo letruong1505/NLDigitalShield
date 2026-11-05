@@ -213,3 +213,42 @@ Mong đợi: 3 test OK. Trên Windows có màn hình, chỉ cần `python -m uni
 - **Không có giới hạn tốc độ** trên Worker. Cần theo dõi mức dùng miễn phí của Cloudflare.
 - **Ghi đè đồng thời:** nếu hai thao tác của phụ huynh gửi cùng lúc cho một máy, một trong hai có thể bị mất. Cần thao tác tuần tự.
 - **Dữ liệu trạng thái đi qua Cloudflare** (số phút đã dùng, trạng thái, thời điểm yêu cầu). Không có lịch sử web hay ảnh.
+
+## F. Thử nghiệm v1.3: chặn YouTube, cá độ, thông báo góc màn hình
+
+### F0. Cần làm một lần (Administrator, tài khoản phụ huynh)
+
+1. Chuột phải `NamLinhShield.exe` > **Run as administrator**, rồi chạy:
+   ```
+   NamLinhShield.exe admin-setup
+   ```
+   Lệnh này làm 2 việc: (a) khóa thư mục dữ liệu để con không sửa được `config.json`; (b) ghi chính sách chặn YouTube và web cá độ vào registry cấp máy (HKLM). Con không gỡ được chính sách này.
+2. Khởi động lại Chrome và Edge.
+
+### F1. Ca thử
+
+| Ca | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| H1 Chặn YouTube | Trên máy con, mở Chrome và Edge, vào youtube.com | Trang báo bị chặn bởi chính sách (ERR_BLOCKED_BY_ADMINISTRATOR). |
+| H2 Xem chính sách | Chrome: gõ `chrome://policy`, bấm "Reload policies" | Mục URLBlocklist liệt kê youtube.com, youtu.be, và các tên miền cá độ. Nguồn ghi "Platform" (HKLM). |
+| H3 Chặn cá độ | Vào một trang cá độ trong danh sách (ví dụ 11bet.com) | Trang bị chặn. |
+| H4 Tắt chặn | Tab Phụ huynh (mở khóa), bỏ tích "Chặn YouTube", Lưu, rồi chạy lại **Áp chính sách cấp máy** bằng Administrator | Sau khi khởi động lại trình duyệt, YouTube vẫn bị chặn vì HKLM còn giữ. Đây là hành vi đúng cho v1.3: muốn mở YouTube phải có quyền Administrator và sửa HKLM. |
+| H5 Thông báo 5 phút | Đặt giới hạn là 6 phút (`set-limit 6`), dùng máy đến khi còn 5 phút | Hiện thông báo góc phải dưới màn hình (khay hệ thống) "Còn khoảng 5 phút...". Thông báo tự ẩn sau khoảng 9 giây. |
+| H6 Không báo lặp | Chờ thêm sau khi nhận thông báo | Không hiện lại cho đến khi được cộng giờ rồi xuống dưới 5 phút lần nữa. |
+| H7 Cộng giờ sau thông báo | Phụ huynh cộng 15 phút | Thông báo 5 phút hiện lại khi còn đúng 5 phút ở lần sau. |
+| H8 Danh sách bổ sung | Phụ huynh (Administrator) sửa `extra_blocklist.txt` trong thư mục dữ liệu, thêm một tên miền, rồi chạy lại Áp chính sách | Tên miền mới bị chặn trong Chrome và Edge. |
+
+### F2. Ghi chú quan trọng
+
+- **Con vẫn có thể sửa chính sách HKCU** (nhánh của người dùng). Khi có HKLM thì không mở được trang đã chặn, nên lớp HKLM là lớp chính.
+- **Con vẫn có thể xóa file trong thư mục dữ liệu** (do quyền Modify của Users trên thư mục, cần thiết để dịch vụ ghi `usage.json`). Đây là giới hạn đã biết của v1.x.
+- Chưa kiểm tra trên Windows thật: việc Chrome và Edge đọc chính sách ghi trực tiếp vào registry cần được xác nhận ở ca H2.
+- Chặn theo danh sách dài (hơn 4.000 tên miền) qua chính sách trình duyệt chưa được kiểm chứng về hiệu năng. Nếu H3 không hoạt động ổn định, sẽ chuyển sang DNS.
+
+### F3. Kiểm tra trên máy phát triển
+
+```
+python -m unittest discover -s tests -v
+xvfb-run -a /usr/bin/python3.12 -m unittest tests.test_gui -v
+```
+Mong đợi: 46 test (4 bỏ qua trên Linux), và 3 test giao diện đều OK.

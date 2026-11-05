@@ -1,4 +1,7 @@
 """Cac thao tac rieng cho Windows. Tren he dieu hanh khac thi no-op de test duoc."""
+import base64
+import os
+import subprocess
 import sys
 import threading
 
@@ -26,8 +29,44 @@ def lock_screen() -> None:
         ctypes.windll.user32.LockWorkStation()
 
 
+def is_admin() -> bool:
+    if not IS_WIN:
+        return hasattr(os, "geteuid") and os.geteuid() == 0
+    import ctypes
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+def balloon_script(title: str, text: str) -> str:
+    """Script PowerShell hien thong bao o goc man hinh (khay he thong), tu dong an sau 9 giay."""
+    t = title.replace("'", "''")
+    x = text.replace("'", "''")
+    return (
+        "Add-Type -AssemblyName System.Windows.Forms;"
+        "Add-Type -AssemblyName System.Drawing;"
+        "$n=New-Object System.Windows.Forms.NotifyIcon;"
+        "$n.Icon=[System.Drawing.SystemIcons]::Warning;"
+        "$n.Visible=$true;"
+        f"$n.ShowBalloonTip(8000,'{t}','{x}',[System.Windows.Forms.ToolTipIcon]::Warning);"
+        "Start-Sleep -Seconds 9;$n.Dispose();"
+    )
+
+
+def notify_corner(title: str, text: str) -> None:
+    """Thong bao kieu Windows o goc phai man hinh. Chay nen, khong chan vong lap."""
+    if not IS_WIN:
+        print(f"[{title}] {text}")
+        return
+    encoded = base64.b64encode(balloon_script(title, text).encode("utf-16-le")).decode("ascii")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+         "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+        creationflags=flags,
+    )
+
+
 def notify(title: str, text: str) -> None:
-    """Hop thoai canh bao, chay o luong rieng de khong chan vong lap chinh."""
+    """Hop thoai canh bao (giu lai de tuong thich). Uu tien notify_corner."""
     if not IS_WIN:
         print(f"[{title}] {text}")
         return

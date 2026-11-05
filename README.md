@@ -1,6 +1,12 @@
 # Nam Linh Digital Shield - v1.0 (Windows, cục bộ)
 
-Phiên bản hiện tại: 1.2.0. Hướng dẫn thử nghiệm chi tiết: xem `TESTING.md`.
+Phiên bản hiện tại: 1.3.0. Hướng dẫn thử nghiệm chi tiết: xem `TESTING.md`.
+
+Thay đổi v1.3:
+- Chặn YouTube và web cá độ trong Chrome, Edge qua chính sách trình duyệt (URLBlocklist).
+- Cần chạy `NamLinhShield.exe admin-setup` bằng Administrator một lần để ghi chính sách cấp máy (HKLM) và khóa cấu hình.
+- Thông báo góc màn hình khi còn 5 phút (thay cho hộp thoại).
+- Danh sách bổ sung: `extra_blocklist.txt` trong thư mục dữ liệu, không cần build lại.
 
 Thay đổi v1.2:
 - Giao diện tkinter: nhấp đúp `NamLinhShield.exe` để mở. Thiết lập lần đầu, tab xin giờ cho con, tab cài đặt cho phụ huynh (có mật khẩu).

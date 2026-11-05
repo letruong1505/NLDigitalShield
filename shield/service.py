@@ -1,12 +1,14 @@
-"""Vong lap chinh: kiem tra lich, gioi han, game, va dong bo voi relay (neu da ghep doi)."""
+"""Vong lap chinh: lich, gioi han, game, chinh sach trinh duyet, canh bao, va dong bo relay."""
 import logging
 import os
 import time
 from datetime import datetime
 
+from . import blocklist
 from . import config as C
 from . import games
 from . import platform_win as W
+from . import policy
 from . import remote as R
 from . import rules
 from .usage import UsageStore
@@ -14,6 +16,7 @@ from .usage import UsageStore
 TICK_SECONDS = 5
 LOCK_COOLDOWN = 30
 REMOTE_EVERY = 30
+POLICY_EVERY = 300
 
 
 def setup_logging(data_dir: str) -> None:
@@ -49,13 +52,19 @@ def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
         return pending_acks
 
 
+def _sync_policy(data_dir, cfg):
+    domains = blocklist.domains_for(cfg, data_dir)
+    if policy.sync_user(domains):
+        logging.info("Da cap nhat chinh sach chan (%d ten mien)", len(domains))
+
+
 def run(data_dir: str, once: bool = False) -> None:
     cfg_path = os.path.join(data_dir, "config.json")
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
     last_lock = 0.0
     last_remote = 0.0
+    last_policy = 0.0
     pending_acks = []
-    warned_day = None
     warned = False
 
     while True:
@@ -70,14 +79,20 @@ def run(data_dir: str, once: bool = False) -> None:
                 for name in games.kill_blocked(cfg["blocked_games"]):
                     logging.info("Da dong game bi chan: %s", name)
 
+            if time.time() - last_policy >= POLICY_EVERY:
+                last_policy = time.time()
+                _sync_policy(data_dir, cfg)
+
             if status == "ok":
                 if not W.is_locked():
                     usage.add_seconds(today, TICK_SECONDS)
-                if warned_day != today:
-                    warned_day, warned = today, False
-                if (not warned) and remaining <= cfg["warn_before_minutes"] * 60:
-                    W.notify("Nam Linh Digital Shield",
-                             f"Còn khoảng {int(remaining // 60)} phút dùng máy hôm nay.")
+                threshold = cfg["warn_before_minutes"] * 60
+                if remaining > threshold:
+                    warned = False  # duoc cong them gio thi canh bao lai o lan sau
+                elif not warned:
+                    W.notify_corner("Nam Linh Digital Shield",
+                                    f"Còn khoảng {int(remaining // 60)} phút dùng máy hôm nay. "
+                                    "Hết giờ máy sẽ tự khóa.")
                     logging.info("Canh bao: con %d giay", remaining)
                     warned = True
             else:
