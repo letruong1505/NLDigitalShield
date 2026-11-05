@@ -1,0 +1,2 @@
+# Them website can chan ngoai danh sach cu bang cach dan vao day, moi dong mot ten mien.
+# Vi du: example.com (se chan ca www.example.com)
