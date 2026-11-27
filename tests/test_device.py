@@ -102,6 +102,8 @@ class RunningGameTest(unittest.TestCase):
         self.assertEqual(GS.running_game_procs([], psutil_mod=SimpleNamespace()), {})
 
     def test_collect_dirs_is_empty_off_windows(self):
+        if sys.platform == "win32":
+            self.skipTest("chi kiem tren may khong phai Windows")
         self.assertEqual(GS.collect_install_dirs(), [])
 
 
