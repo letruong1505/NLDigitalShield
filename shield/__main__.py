@@ -34,6 +34,30 @@ def require_password(cfg: dict) -> None:
         sys.exit("Sai mat khau.")
 
 
+def _uninstall_prompt() -> int:
+    """Hop thoai nhap ma 6 so. Tra ve 0 neu ma dung, 1 neu huy hoac sai."""
+    import tkinter as tk
+    from tkinter import messagebox, simpledialog
+
+    from . import device as D
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        code = simpledialog.askstring(
+            "Gỡ cài đặt Nam Linh Digital Shield",
+            "Nhập mã 6 số hiện trên app phụ huynh:", parent=root)
+        if code is None:
+            return 1
+        if D.check_uninstall(data_dir(), code.strip()):
+            return 0
+        messagebox.showerror("Gỡ cài đặt",
+                             "Mã không đúng hoặc máy chưa được liên kết với app phụ huynh.")
+        return 1
+    finally:
+        root.destroy()
+
+
 def main(argv=None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
@@ -51,6 +75,7 @@ def main(argv=None) -> None:
     sub.add_parser("run", help="Chay dich vu giam sat")
     cu = sub.add_parser("check-uninstall", help="Kiem tra ma go cai dat (thoat 0 neu dung, 1 neu sai)")
     cu.add_argument("code")
+    sub.add_parser("uninstall-prompt", help="Hop thoai nhap ma go cai dat (dung boi trinh go cai dat)")
     sub.add_parser("status", help="Xem thoi gian da dung hom nay")
     sub.add_parser("set-password", help="Dat hoac doi mat khau phu huynh")
     g = sub.add_parser("grant", help="Cong them phut cho hom nay (tai may)")
@@ -72,6 +97,9 @@ def main(argv=None) -> None:
     if args.cmd == "check-uninstall":
         from . import device as D
         sys.exit(0 if D.check_uninstall(data_dir(), args.code) else 1)
+
+    if args.cmd == "uninstall-prompt":
+        sys.exit(_uninstall_prompt())
 
     base = data_dir()
     cfg_path = os.path.join(base, "config.json")

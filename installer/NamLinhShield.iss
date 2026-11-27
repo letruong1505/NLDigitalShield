@@ -63,34 +63,11 @@ begin
   Result := '';
 end;
 
-function AllDigits(const S: String): Boolean;
-var
-  I: Integer;
-begin
-  Result := True;
-  for I := 1 to Length(S) do
-    if (S[I] < '0') or (S[I] > '9') then
-      Result := False;
-end;
-
 function InitializeUninstall(): Boolean;
 var
-  Pin: String;
   ResultCode: Integer;
 begin
-  Result := False;
-  if not InputQuery('Go cai dat Nam Linh Digital Shield',
-                    'Nhap ma 6 so hien tren app phu huynh:', Pin) then
-    Exit;
-  Pin := Trim(Pin);
-  if (Length(Pin) <> 6) or (not AllDigits(Pin)) then
-  begin
-    MsgBox('Ma phai gom dung 6 chu so.', mbError, MB_OK);
-    Exit;
-  end;
-  if Exec(ExpandConstant('{app}\NamLinhShield.exe'), 'check-uninstall ' + Pin, '', SW_HIDE,
-          ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
-    Result := True
-  else
-    MsgBox('Ma khong dung hoac may chua duoc lien ket. Khong the go cai dat.', mbError, MB_OK);
+  // Hop thoai nhap ma nam trong NamLinhShield.exe (khong dung InputQuery cua Inno).
+  Result := Exec(ExpandConstant('{app}\NamLinhShield.exe'), 'uninstall-prompt', '', SW_SHOW,
+                 ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
