@@ -1,0 +1,149 @@
+"""Quet cac game da cai tren may va phat hien game online dang chay.
+
+Nguon quet:
+- Danh sach chuong trinh da cai trong Windows (registry Uninstall).
+- Thu vien Steam (libraryfolders.vdf + appmanifest_*.acf).
+- Epic Games (ProgramData\\Epic\\...\\Manifests\\*.item).
+
+Phat hien game online ket hop hai cach:
+- Theo danh sach: ten tien trinh thuoc ONLINE_GAMES.
+- Theo mang: tien trinh co ket noi TCP ra dia chi cong khai dang ESTABLISHED.
+"""
+import ipaddress
+import json
+import os
+import re
+
+# Ten tien trinh (chu thuong) cua mot so game online pho bien. Mo rong dan theo thoi gian.
+ONLINE_GAMES = {
+    "robloxplayerbeta.exe", "minecraft.launcher.exe", "javaw.exe",
+    "lienquan.exe", "lol.exe", "valorant.exe", "fortniteclient-win64-shipping.exe",
+    "gta5.exe", "cs2.exe", "dota2.exe", "freefire.exe", "pubg.exe",
+}
+
+
+def _is_public(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return not (addr.is_private or addr.is_loopback or addr.is_link_local
+                or addr.is_multicast or addr.is_unspecified)
+
+
+def read_steam_libraries(steam_root: str) -> list:
+    """Tra ve danh sach thu muc steamapps tu libraryfolders.vdf."""
+    libs = [os.path.join(steam_root, "steamapps")]
+    vdf = os.path.join(steam_root, "steamapps", "libraryfolders.vdf")
+    try:
+        with open(vdf, encoding="utf-8", errors="ignore") as f:
+            text = f.read()
+    except OSError:
+        return libs
+    for path in re.findall(r'"path"\s+"([^"]+)"', text):
+        libs.append(os.path.join(path.replace("\\\\", "\\"), "steamapps"))
+    seen, out = set(), []
+    for p in libs:
+        key = os.path.normcase(os.path.normpath(p))
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def scan_steam(steam_root: str) -> list:
+    games = []
+    for steamapps in read_steam_libraries(steam_root):
+        try:
+            names = os.listdir(steamapps)
+        except OSError:
+            continue
+        for fname in names:
+            if not (fname.startswith("appmanifest_") and fname.endswith(".acf")):
+                continue
+            try:
+                with open(os.path.join(steamapps, fname), encoding="utf-8", errors="ignore") as f:
+                    text = f.read()
+            except OSError:
+                continue
+            name = re.search(r'"name"\s+"([^"]+)"', text)
+            installdir = re.search(r'"installdir"\s+"([^"]+)"', text)
+            if name:
+                games.append({
+                    "name": name.group(1),
+                    "source": "steam",
+                    "install_dir": os.path.join(steamapps, "common", installdir.group(1)) if installdir else "",
+                })
+    return games
+
+
+def scan_epic(manifests_dir: str) -> list:
+    games = []
+    try:
+        files = os.listdir(manifests_dir)
+    except OSError:
+        return games
+    for fname in files:
+        if not fname.endswith(".item"):
+            continue
+        try:
+            with open(os.path.join(manifests_dir, fname), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        name = data.get("DisplayName")
+        if name:
+            games.append({
+                "name": name,
+                "source": "epic",
+                "install_dir": data.get("InstallLocation", ""),
+                "exe": os.path.basename(data.get("LaunchExecutable", "") or ""),
+            })
+    return games
+
+
+def scan_uninstall_entries(entries) -> list:
+    """entries: iterable of dict(DisplayName, InstallLocation, Publisher) lay tu registry."""
+    games = []
+    for e in entries:
+        name = (e.get("DisplayName") or "").strip()
+        if name:
+            games.append({"name": name, "source": "installed",
+                          "install_dir": e.get("InstallLocation") or ""})
+    return games
+
+
+def dedupe(games: list) -> list:
+    seen, out = set(), []
+    for g in games:
+        key = g["name"].lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(g)
+    return sorted(out, key=lambda g: g["name"].lower())
+
+
+def online_check(proc_names_to_pids: dict, psutil_mod=None) -> list:
+    """Tra ve danh sach ten tien trinh dang choi online.
+
+    proc_names_to_pids: {ten_exe_chu_thuong: [pid, ...]}, CHI gom tien trinh nam trong thu muc
+    game da quet (khong truyen trinh duyet, Discord... neu khong se bi nham la game online).
+    Mot tien trinh duoc tinh la online neu (a) ten nam trong ONLINE_GAMES, hoac
+    (b) no co ket noi ESTABLISHED toi dia chi cong khai.
+    """
+    if psutil_mod is None:
+        import psutil as psutil_mod
+    found = []
+    for name, pids in proc_names_to_pids.items():
+        if name in ONLINE_GAMES:
+            found.append(name)
+            continue
+        for pid in pids:
+            try:
+                conns = psutil_mod.Process(pid).net_connections(kind="inet")
+            except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, OSError):
+                continue
+            if any(c.status == "ESTABLISHED" and c.raddr and _is_public(c.raddr.ip) for c in conns):
+                found.append(name)
+                break
+    return found
