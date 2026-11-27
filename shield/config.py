@@ -19,6 +19,8 @@ DEFAULT = {
     "block_gambling": True,
     "screenshot_games": [],
     "screenshot_every_minutes": 5,
+    "game_quota_minutes": 0,
+    "game_warn_minutes": 3,
     "password": None,
 }
 
@@ -31,6 +33,10 @@ def validate(cfg: dict) -> dict:
             raise ValueError(f"{key} phai la true hoac false")
     if not isinstance(cfg.get("screenshot_every_minutes"), int) or not 1 <= cfg["screenshot_every_minutes"] <= 60:
         raise ValueError("screenshot_every_minutes phai la so nguyen tu 1 den 60")
+    if not isinstance(cfg.get("game_quota_minutes"), int) or not 0 <= cfg["game_quota_minutes"] <= 1440:
+        raise ValueError("game_quota_minutes phai la so nguyen tu 0 den 1440 (0 = tat)")
+    if not isinstance(cfg.get("game_warn_minutes"), int) or not 1 <= cfg["game_warn_minutes"] <= 10:
+        raise ValueError("game_warn_minutes phai la so nguyen tu 1 den 10")
     games = cfg.get("screenshot_games")
     if not isinstance(games, list) or not all(isinstance(g, str) for g in games):
         raise ValueError("screenshot_games phai la danh sach ten tien trinh")

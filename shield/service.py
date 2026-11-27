@@ -7,6 +7,8 @@ from datetime import datetime
 
 from . import blocklist
 from . import config as C
+from . import gamequota as GQ
+from . import gamescan as GS
 from . import games
 from . import platform_win as W
 from . import policy
@@ -85,6 +87,33 @@ def _screenshot_tick(data_dir, cfg, state):
     t.start()
 
 
+def _game_quota_tick(data_dir, cfg, today, state):
+    """Dem gio choi game va canh bao/khoa khi het quota. state giu cache thu muc game va co canh bao."""
+    if cfg["game_quota_minutes"] <= 0:
+        return "off"
+    if time.time() - state.get("dirs_at", 0) > 300:
+        state["dirs"] = GS.collect_install_dirs()
+        state["dirs_at"] = time.time()
+    quota = GQ.GameQuota(data_dir)
+    playing = bool(GS.running_game_procs(state["dirs"])) and not W.is_locked()
+    if playing:
+        quota.add_seconds(today, TICK_SECONDS)
+    used = quota.used_seconds(today)
+    st, remaining = GQ.status(cfg["game_quota_minutes"], cfg["game_warn_minutes"], used)
+    if st == "warn" and not state.get("warned"):
+        state["warned"] = True
+        W.notify_corner("Nam Linh Digital Shield",
+                        f"Còn khoảng {int(remaining // 60)} phút chơi game hôm nay. Hết giờ máy sẽ khóa.")
+        logging.info("Canh bao quota game: con %d giay", remaining)
+    if st == "ok":
+        state["warned"] = False
+    if st == "exhausted" and playing and (time.time() - state.get("locked_at", 0)) > LOCK_COOLDOWN:
+        logging.info("Het quota game, khoa man hinh")
+        W.lock_screen()
+        state["locked_at"] = time.time()
+    return st
+
+
 def run(data_dir: str, once: bool = False) -> None:
     cfg_path = os.path.join(data_dir, "config.json")
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
@@ -94,6 +123,7 @@ def run(data_dir: str, once: bool = False) -> None:
     pending_acks = []
     warned = False
     shot_state = {"last": 0.0, "thread": None}
+    game_state = {"dirs": [], "dirs_at": 0.0, "warned": False, "locked_at": 0.0}
 
     while True:
         try:
@@ -131,6 +161,8 @@ def run(data_dir: str, once: bool = False) -> None:
 
             if cfg["screenshot_games"]:
                 _screenshot_tick(data_dir, cfg, shot_state)
+
+            _game_quota_tick(data_dir, cfg, today, game_state)
 
             if time.time() - last_remote >= REMOTE_EVERY:
                 last_remote = time.time()

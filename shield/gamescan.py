@@ -11,6 +11,7 @@ Phat hien game online ket hop hai cach:
 """
 import ipaddress
 import json
+import ntpath
 import os
 import re
 
@@ -147,3 +148,49 @@ def online_check(proc_names_to_pids: dict, psutil_mod=None) -> list:
                 found.append(name)
                 break
     return found
+
+
+def running_game_procs(install_dirs, psutil_mod=None) -> dict:
+    """Tien trinh dang chay nam trong mot thu muc game da quet.
+
+    Tra ve {ten_exe_chu_thuong: [pid, ...]}. Dung cho quota game va kiem tra game online.
+    """
+    if psutil_mod is None:
+        import psutil as psutil_mod
+    roots = [ntpath.normcase(ntpath.normpath(d)) + "\\" for d in install_dirs if d]
+    found = {}
+    if not roots:
+        return found
+    for proc in psutil_mod.process_iter(["name"]):
+        try:
+            path = proc.exe()
+        except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied, OSError):
+            continue
+        norm = ntpath.normcase(ntpath.normpath(path or "")) + "\\"
+        if any(norm.startswith(r) for r in roots):
+            name = (proc.info.get("name") or os.path.basename(path or "")).lower()
+            found.setdefault(name, []).append(proc.pid)
+    return found
+
+
+def collect_install_dirs() -> list:
+    """Cac thu muc cai game tren may: Steam, Epic, va chuong trinh da cai. Chi chay tren Windows."""
+    dirs = []
+    try:
+        import winreg
+    except ImportError:
+        return dirs
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+            steam_root = winreg.QueryValueEx(k, "SteamPath")[0]
+        dirs += [g["install_dir"] for g in scan_steam(steam_root)]
+    except OSError:
+        pass
+    dirs += [g["install_dir"] for g in scan_epic(
+        r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")]
+    seen, out = set(), []
+    for d in dirs:
+        if d and os.path.normcase(d) not in seen:
+            seen.add(os.path.normcase(d))
+            out.append(d)
+    return out

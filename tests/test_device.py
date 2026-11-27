@@ -1,0 +1,109 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from shield import device as D  # noqa: E402
+from shield import gamequota as GQ  # noqa: E402
+from shield import gamescan as GS  # noqa: E402
+from shield import totp as T  # noqa: E402
+
+# Khoa test cua RFC 6238 ("12345678901234567890" ma hoa base32)
+RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+
+
+class TotpTest(unittest.TestCase):
+    def test_rfc6238_vector_sha1_last6(self):
+        # RFC 6238: T=59 cho ma 8 so 94287082 -> 6 so cuoi la 287082
+        self.assertEqual(T.code_at(RFC_SECRET, 59), "287082")
+
+    def test_verify_accepts_current_and_neighbour_window(self):
+        code = T.code_at(RFC_SECRET, 1_000_000)
+        self.assertTrue(T.verify(RFC_SECRET, code, 1_000_000))
+        self.assertTrue(T.verify(RFC_SECRET, T.code_at(RFC_SECRET, 1_000_000 - 30), 1_000_000))
+        self.assertFalse(T.verify(RFC_SECRET, T.code_at(RFC_SECRET, 1_000_000 - 90), 1_000_000))
+
+    def test_rejects_malformed(self):
+        self.assertFalse(T.verify(RFC_SECRET, "12345", 59))
+        self.assertFalse(T.verify(RFC_SECRET, "abcdef", 59))
+        self.assertFalse(T.verify(RFC_SECRET, "", 59))
+
+    def test_new_secret_is_base32_and_unique(self):
+        a, b = T.new_secret(), T.new_secret()
+        self.assertNotEqual(a, b)
+        self.assertEqual(len(a), 32)
+
+
+class DeviceTest(unittest.TestCase):
+    def test_ensure_device_keeps_existing_secret(self):
+        with tempfile.TemporaryDirectory() as d:
+            first = D.ensure_device(d, "May con 1")
+            second = D.ensure_device(d, "ten khac")
+            self.assertEqual(first["secret"], second["secret"])
+            self.assertEqual(second["name"], "May con 1")
+
+    def test_pairing_code_single_use_and_expires(self):
+        p = D.Pairing()
+        code = p.new(now=1000)
+        self.assertEqual(len(code), 6)
+        self.assertFalse(p.consume(code, now=1000 + D.PAIR_TTL_SECONDS + 1))
+        code = p.new(now=1000)
+        self.assertTrue(p.consume(code, now=1001))
+        self.assertFalse(p.consume(code, now=1002))
+
+    def test_pairing_wrong_code_fails(self):
+        p = D.Pairing()
+        code = p.new(now=0)
+        wrong = "000000" if code != "000000" else "111111"
+        self.assertFalse(p.consume(wrong, now=1))
+
+    def test_uninstall_requires_current_totp(self):
+        secret = T.new_secret()
+        now = 5_000_000
+        self.assertTrue(D.uninstall_allowed(secret, T.code_at(secret, now), now))
+        wrong = "000000" if T.code_at(secret, now) != "000000" else "111111"
+        self.assertFalse(D.uninstall_allowed(secret, wrong, now))
+        self.assertFalse(D.uninstall_allowed("", "123456", now))
+
+
+class GameQuotaTest(unittest.TestCase):
+    def test_status_transitions(self):
+        self.assertEqual(GQ.status(0, 3, 0)[0], "off")
+        self.assertEqual(GQ.status(60, 3, 0), ("ok", 3600))
+        self.assertEqual(GQ.status(60, 3, 3600 - 180)[0], "warn")
+        self.assertEqual(GQ.status(60, 3, 3600)[0], "exhausted")
+
+    def test_accumulates_per_day_and_resets_next_day(self):
+        with tempfile.TemporaryDirectory() as d:
+            q = GQ.GameQuota(d)
+            self.assertEqual(q.add_seconds("2026-11-27", 5), 5)
+            self.assertEqual(q.add_seconds("2026-11-27", 5), 10)
+            self.assertEqual(q.used_seconds("2026-11-28"), 0.0)
+            self.assertEqual(q.add_seconds("2026-11-28", 5), 5)
+
+
+class RunningGameTest(unittest.TestCase):
+    def test_matches_only_processes_inside_install_dirs(self):
+        game = SimpleNamespace(pid=10, info={"name": "Game.exe"})
+        game.exe = lambda: "D:\\Games\\Cool\\Game.exe"
+        browser = SimpleNamespace(pid=11, info={"name": "chrome.exe"})
+        browser.exe = lambda: "C:\\Program Files\\Google\\chrome.exe"
+        fake = SimpleNamespace(process_iter=lambda attrs: [game, browser],
+                               NoSuchProcess=Exception, AccessDenied=PermissionError)
+        out = GS.running_game_procs(["D:\\Games\\Cool"], psutil_mod=fake)
+        self.assertEqual(out, {"game.exe": [10]})
+
+    def test_no_dirs_returns_empty(self):
+        self.assertEqual(GS.running_game_procs([], psutil_mod=SimpleNamespace()), {})
+
+    def test_collect_dirs_is_empty_off_windows(self):
+        self.assertEqual(GS.collect_install_dirs(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
