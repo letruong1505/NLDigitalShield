@@ -20,6 +20,8 @@ DEFAULT = {
     "screenshot_games": [],
     "screenshot_every_minutes": 5,
     "game_quota_minutes": 0,
+    "track_apps": True,
+    "track_dns": True,
     "game_warn_minutes": 3,
     "password": None,
 }
@@ -28,7 +30,7 @@ DEFAULT = {
 def validate(cfg: dict) -> dict:
     if not isinstance(cfg.get("daily_limit_minutes"), int) or cfg["daily_limit_minutes"] < 0:
         raise ValueError("daily_limit_minutes phai la so nguyen >= 0")
-    for key in ("block_youtube", "block_shorts", "block_gambling"):
+    for key in ("block_youtube", "block_shorts", "block_gambling", "track_apps", "track_dns"):
         if not isinstance(cfg.get(key), bool):
             raise ValueError(f"{key} phai la true hoac false")
     if not isinstance(cfg.get("screenshot_every_minutes"), int) or not 1 <= cfg["screenshot_every_minutes"] <= 60:

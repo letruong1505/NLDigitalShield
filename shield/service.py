@@ -5,8 +5,10 @@ import threading
 import time
 from datetime import datetime
 
+from . import appusage as AU
 from . import blocklist
 from . import config as C
+from . import dnswatch as DW
 from . import gamequota as GQ
 from . import gamescan as GS
 from . import games
@@ -114,6 +116,22 @@ def _game_quota_tick(data_dir, cfg, today, state):
     return st
 
 
+def _tracking_tick(data_dir, cfg, today, state):
+    """Ghi thoi gian dung ung dung (khi may mo, khong bi khoa) va kiem tra DNS theo chu ky 60 giay."""
+    if cfg["track_apps"] and not W.is_locked():
+        name = AU.foreground_process_name()
+        if name:
+            AU.AppUsage(data_dir).add(today, name, TICK_SECONDS)
+    if cfg["track_dns"] and time.time() - state.get("dns_at", 0) >= 60:
+        state["dns_at"] = time.time()
+        blocked = set(blocklist.domains_for(cfg, data_dir, limit=10**9))
+        domains = DW.read_dns_cache()
+        if domains:
+            found = DW.DnsHits(data_dir).record(today, domains, blocked)
+            if found:
+                logging.info("Ten mien trong danh sach da duoc phan giai: %d muc", len(set(found)))
+
+
 def run(data_dir: str, once: bool = False) -> None:
     cfg_path = os.path.join(data_dir, "config.json")
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
@@ -124,6 +142,7 @@ def run(data_dir: str, once: bool = False) -> None:
     warned = False
     shot_state = {"last": 0.0, "thread": None}
     game_state = {"dirs": [], "dirs_at": 0.0, "warned": False, "locked_at": 0.0}
+    track_state = {"dns_at": 0.0}
 
     while True:
         try:
@@ -163,6 +182,7 @@ def run(data_dir: str, once: bool = False) -> None:
                 _screenshot_tick(data_dir, cfg, shot_state)
 
             _game_quota_tick(data_dir, cfg, today, game_state)
+            _tracking_tick(data_dir, cfg, today, track_state)
 
             if time.time() - last_remote >= REMOTE_EVERY:
                 last_remote = time.time()
