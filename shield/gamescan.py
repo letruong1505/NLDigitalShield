@@ -173,23 +173,61 @@ def running_game_procs(install_dirs, psutil_mod=None) -> dict:
     return found
 
 
-def collect_install_dirs() -> list:
-    """Cac thu muc cai game tren may: Steam, Epic, va chuong trinh da cai. Chi chay tren Windows."""
-    dirs = []
+def scan_all() -> list:
+    """Quet tat ca game tren may: Steam, Epic, va chuong trinh da cai (Windows). Tra ve list dict."""
+    games = []
     try:
         import winreg
     except ImportError:
-        return dirs
+        return games
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
             steam_root = winreg.QueryValueEx(k, "SteamPath")[0]
-        dirs += [g["install_dir"] for g in scan_steam(steam_root)]
+        games += scan_steam(steam_root)
     except OSError:
         pass
-    dirs += [g["install_dir"] for g in scan_epic(
-        r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")]
+    games += scan_epic(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")
+    games += scan_uninstall_entries(_uninstall_entries(winreg))
+    return dedupe(games)
+
+
+def _uninstall_entries(winreg) -> list:
+    out = []
+    roots = [winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER]
+    paths = [r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+             r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"]
+    for root in roots:
+        for path in paths:
+            try:
+                with winreg.OpenKey(root, path) as base:
+                    i = 0
+                    while True:
+                        try:
+                            sub = winreg.EnumKey(base, i)
+                        except OSError:
+                            break
+                        i += 1
+                        try:
+                            with winreg.OpenKey(base, sub) as k:
+                                entry = {}
+                                for field in ("DisplayName", "InstallLocation"):
+                                    try:
+                                        entry[field] = winreg.QueryValueEx(k, field)[0]
+                                    except OSError:
+                                        entry[field] = ""
+                                out.append(entry)
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+    return out
+
+
+def collect_install_dirs() -> list:
+    """Cac thu muc cai game, lay tu scan_all()."""
     seen, out = set(), []
-    for d in dirs:
+    for g in scan_all():
+        d = g.get("install_dir") or ""
         if d and os.path.normcase(d) not in seen:
             seen.add(os.path.normcase(d))
             out.append(d)

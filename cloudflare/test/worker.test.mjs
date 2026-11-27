@@ -117,3 +117,30 @@ test("trang chu tra ve HTML", async () => {
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type"), /text\/html/);
 });
+
+test("snapshot duoc lam sach va gioi han, parent doc duoc", async () => {
+  const env = await setup();
+  const big = Array.from({ length: 50 }, (_, i) => ({ name: "app" + i + "x".repeat(300), minutes: i }));
+  const ok = await call(env, "POST", "/api/device/sync", {
+    device: DEV, secret: SECRET,
+    body: { status: {
+      date: "2026-11-27", used_minutes: 40, limit_minutes: 120, state: "ok",
+      snapshot: {
+        top_apps: big,
+        dns_hits: [{ host: "bet365.com", count: 3, first: "09:00", last: "09:30" }],
+        game_quota: { limit_minutes: 60, used_minutes: 12.5 },
+        games: [{ name: "Roblox", source: "installed" }],
+        extra_field: "bo qua",
+      },
+    } },
+  });
+  assert.equal(ok.status, 200);
+  const list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  const snap = list.data.devices[0].status.snapshot;
+  assert.equal(snap.top_apps.length, 10);
+  assert.ok(snap.top_apps[0].name.length <= 120);
+  assert.equal(snap.dns_hits[0].host, "bet365.com");
+  assert.equal(snap.game_quota.used_minutes, 12.5);
+  assert.equal(snap.games[0].name, "Roblox");
+  assert.equal(snap.extra_field, undefined);
+});

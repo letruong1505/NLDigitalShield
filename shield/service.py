@@ -17,6 +17,7 @@ from . import policy
 from . import remote as R
 from . import rules
 from . import screenshot as S
+from . import snapshot as SN
 from .usage import UsageStore
 
 TICK_SECONDS = 5
@@ -47,6 +48,7 @@ def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
             "used_minutes": int(u["seconds"] // 60),
             "limit_minutes": cfg["daily_limit_minutes"] + u["bonus_minutes"],
             "state": status,
+            "snapshot": SN.build(data_dir, today, cfg),
         }
         commands = client.sync(rstatus, pending_acks)
         state = R.load_state(state_path)
@@ -185,6 +187,13 @@ def run(data_dir: str, once: bool = False) -> None:
 
             _game_quota_tick(data_dir, cfg, today, game_state)
             _tracking_tick(data_dir, cfg, today, track_state)
+
+            if time.time() - game_state.get("games_at", 0) >= 300:
+                game_state["games_at"] = time.time()
+                try:
+                    SN.save_games(data_dir, GS.scan_all())
+                except Exception:
+                    logging.exception("Quet game that bai")
 
             if time.time() - last_remote >= REMOTE_EVERY:
                 last_remote = time.time()

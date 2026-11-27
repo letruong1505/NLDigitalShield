@@ -159,12 +159,29 @@ async function authDevice(req, env) {
   return h === dev.secret_hash ? { id, dev } : null;
 }
 
+function pickSnapshot(sn) {
+  if (!sn || typeof sn !== "object") return null;
+  const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const num = (v) => Number(v) || 0;
+  const list = (arr, n, fn) => (Array.isArray(arr) ? arr.slice(0, n).map(fn) : []);
+  const gq = sn.game_quota || {};
+  return {
+    top_apps: list(sn.top_apps, 10, (a) => ({ name: str(a.name, 120), minutes: num(a.minutes) })),
+    dns_hits: list(sn.dns_hits, 20, (h) => ({
+      host: str(h.host, 253), count: num(h.count), first: str(h.first, 5), last: str(h.last, 5),
+    })),
+    game_quota: { limit_minutes: num(gq.limit_minutes), used_minutes: num(gq.used_minutes) },
+    games: list(sn.games, 100, (g) => ({ name: str(g.name, 120), source: str(g.source, 20) })),
+  };
+}
+
 function pickStatus(s) {
   return {
     date: String(s.date || "").slice(0, 10),
     used_minutes: Number(s.used_minutes) || 0,
     limit_minutes: Number(s.limit_minutes) || 0,
     state: String(s.state || "").slice(0, 30),
+    snapshot: pickSnapshot(s.snapshot),
   };
 }
 
