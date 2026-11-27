@@ -20,6 +20,7 @@ DEFAULT = {
     "screenshot_games": [],
     "screenshot_every_minutes": 5,
     "game_quota_minutes": 0,
+    "child_user": "",
     "track_apps": True,
     "track_dns": True,
     "game_warn_minutes": 3,
@@ -39,6 +40,8 @@ def validate(cfg: dict) -> dict:
         raise ValueError("game_quota_minutes phai la so nguyen tu 0 den 1440 (0 = tat)")
     if not isinstance(cfg.get("game_warn_minutes"), int) or not 1 <= cfg["game_warn_minutes"] <= 10:
         raise ValueError("game_warn_minutes phai la so nguyen tu 1 den 10")
+    if not isinstance(cfg.get("child_user"), str):
+        raise ValueError("child_user phai la chuoi (ten tai khoan Windows cua con)")
     games = cfg.get("screenshot_games")
     if not isinstance(games, list) or not all(isinstance(g, str) for g in games):
         raise ValueError("screenshot_games phai la danh sach ten tien trinh")

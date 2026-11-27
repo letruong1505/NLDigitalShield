@@ -109,3 +109,17 @@ class RunningGameTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CheckUninstallTest(unittest.TestCase):
+    def test_fails_closed_without_device(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(D.check_uninstall(d, "123456"))
+
+    def test_accepts_only_current_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            dev = D.ensure_device(d, "May con")
+            now = 7_000_000
+            self.assertTrue(D.check_uninstall(d, T.code_at(dev["secret"], now), now))
+            wrong = "000000" if T.code_at(dev["secret"], now) != "000000" else "111111"
+            self.assertFalse(D.check_uninstall(d, wrong, now))

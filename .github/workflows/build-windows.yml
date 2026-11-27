@@ -31,3 +31,14 @@ jobs:
         with:
           name: NamLinhShield-${{ github.sha }}
           path: dist/NamLinhShield.exe
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.4.0 installer\NamLinhShield.iss'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NamLinhShield-Setup-${{ github.sha }}
+          path: dist/NamLinhShield-Setup-1.4.0.exe

@@ -49,6 +49,8 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="NamLinhShield")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run", help="Chay dich vu giam sat")
+    cu = sub.add_parser("check-uninstall", help="Kiem tra ma go cai dat (thoat 0 neu dung, 1 neu sai)")
+    cu.add_argument("code")
     sub.add_parser("status", help="Xem thoi gian da dung hom nay")
     sub.add_parser("set-password", help="Dat hoac doi mat khau phu huynh")
     g = sub.add_parser("grant", help="Cong them phut cho hom nay (tai may)")
@@ -67,12 +69,21 @@ def main(argv=None) -> None:
     r.add_argument("minutes", type=int)
     args = ap.parse_args(argv)
 
+    if args.cmd == "check-uninstall":
+        from . import device as D
+        sys.exit(0 if D.check_uninstall(data_dir(), args.code) else 1)
+
     base = data_dir()
     cfg_path = os.path.join(base, "config.json")
     remote_path = os.path.join(base, R.CONFIG_FILE)
     cfg = C.load(cfg_path)
 
     if args.cmd == "run":
+        import getpass
+        child = (cfg.get("child_user") or "").strip().lower()
+        if child and getpass.getuser().lower() != child:
+            print("Tai khoan nay khong phai tai khoan cua con. Khong chay giam sat.")
+            return
         if not W.acquire_single_instance():
             print("Dich vu da dang chay. Thoat.")
             return

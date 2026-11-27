@@ -69,3 +69,11 @@ def uninstall_allowed(secret: str, code: str, now: float = None) -> bool:
     if not secret:
         return False
     return totp.verify(secret, code, now)
+
+
+def check_uninstall(data_dir: str, code: str, now: float = None) -> bool:
+    """Dung cho lenh check-uninstall (goi tu trinh go cai dat). Thieu device.json thi KHONG cho go."""
+    dev = load_device(data_dir)
+    if not dev:
+        return False
+    return uninstall_allowed(dev["secret"], code, now)

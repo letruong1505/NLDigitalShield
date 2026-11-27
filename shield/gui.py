@@ -128,6 +128,8 @@ class App(ctk.CTk):
 
         self.e_p1 = self._entry(scroll, "Mật khẩu phụ huynh (tối thiểu 6 ký tự)", show="•")
         self.e_p2 = self._entry(scroll, "Nhập lại mật khẩu", show="•")
+        self.e_child = self._entry(scroll, "Tên tài khoản Windows của con (không phải tài khoản Administrator)",
+                                   value=self.cfg.get("child_user", ""))
         self.e_limit = self._entry(scroll, "Giới hạn dùng máy mỗi ngày (phút)", value=str(self.cfg["daily_limit_minutes"]))
         start, end = S.first_schedule_times(self.cfg)
         self.e_start = self._entry(scroll, "Giờ bắt đầu cho phép (HH:MM)", value=start)
@@ -153,7 +155,8 @@ class App(ctk.CTk):
             cfg = S.apply_changes(self.cfg, self.e_limit.get(), self.e_start.get(),
                                   self.e_end.get(), self.t_games.get("1.0", "end"))
             cfg["password"] = C.hash_password(self.e_p1.get())
-            C.save(self.cfg_path, cfg)
+            cfg["child_user"] = self.e_child.get().strip()
+            C.save(self.cfg_path, C.validate(cfg))
             self.cfg = cfg
         except PermissionError:
             self.msg.configure(text="Không ghi được thư mục dữ liệu. Chạy lại với quyền Administrator.")
