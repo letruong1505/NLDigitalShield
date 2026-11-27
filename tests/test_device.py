@@ -123,3 +123,37 @@ class CheckUninstallTest(unittest.TestCase):
             self.assertTrue(D.check_uninstall(d, T.code_at(dev["secret"], now), now))
             wrong = "000000" if T.code_at(dev["secret"], now) != "000000" else "111111"
             self.assertFalse(D.check_uninstall(d, wrong, now))
+
+
+class UninstallKeyTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def test_new_key_format_and_alphabet(self):
+        key = D.new_uninstall_key()
+        self.assertRegex(key, r"^[2-9A-HJ-KM-NP-Z]{4}-[2-9A-HJ-KM-NP-Z]{4}$")
+
+    def test_ensure_device_creates_key_and_keeps_secret(self):
+        dev = D.ensure_device(self.tmp, "may")
+        self.assertTrue(dev["uninstall_key"])
+        again = D.ensure_device(self.tmp, "may")
+        self.assertEqual(dev["secret"], again["secret"])
+        self.assertEqual(dev["uninstall_key"], again["uninstall_key"])
+
+    def test_old_device_file_gets_key_without_changing_secret(self):
+        with open(os.path.join(self.tmp, D.DEVICE_FILE), "w", encoding="utf-8") as f:
+            json.dump({"name": "may", "secret": "ABCDEFGHIJKLMNOP"}, f)
+        dev = D.ensure_device(self.tmp, "may")
+        self.assertEqual(dev["secret"], "ABCDEFGHIJKLMNOP")
+        self.assertTrue(dev["uninstall_key"])
+
+    def test_check_key_accepts_normalised_input_only(self):
+        dev = D.ensure_device(self.tmp, "may")
+        key = dev["uninstall_key"]
+        self.assertTrue(D.check_uninstall_key(self.tmp, key.lower()))
+        self.assertTrue(D.check_uninstall_key(self.tmp, key.replace("-", "")))
+        self.assertFalse(D.check_uninstall_key(self.tmp, "XXXX-XXXX"))
+        self.assertFalse(D.check_uninstall_key(self.tmp, ""))
+
+    def test_no_device_file_refuses(self):
+        self.assertFalse(D.check_uninstall_key(self.tmp, "ABCD-EFGH"))

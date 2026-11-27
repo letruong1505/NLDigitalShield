@@ -35,7 +35,6 @@ Name: "{commonappdata}\NamLinhShield"; Permissions: users-modify
 
 [Icons]
 Name: "{group}\Nam Linh Digital Shield"; Filename: "{app}\NamLinhShield.exe"
-Name: "{group}\Go cai dat Nam Linh Digital Shield"; Filename: "{uninstallexe}"
 
 [Registry]
 ; Chay dich vu khi may khoi dong/dang nhap. Dich vu tu thoat neu tai khoan khong phai con (xem child_user).
@@ -46,6 +45,7 @@ Filename: "{app}\NamLinhShield.exe"; Description: "Mo cai dat ban dau"; Flags: p
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM NamLinhShield.exe"; Flags: runhidden; RunOnceId: "StopAgent"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldUninstall"; Flags: runhidden; RunOnceId: "DropUninstallTask"
 
 [Code]
 function StopRunningAgent(): Boolean;
@@ -57,17 +57,41 @@ begin
   Result := True;
 end;
 
+// Tac vu co quyen cao (SYSTEM, HIGHEST) de chay trinh go ma khong hien UAC.
+// Chi app Nam Linh (sau khi tre nhap dung khoa go + ma TOTP) moi chay tac vu nay.
+procedure CreateUninstallTask();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\schtasks.exe'),
+       '/Create /F /TN NamLinhShieldUninstall /SC ONCE /ST 00:00 /SD 01/01/2000 /RL HIGHEST /RU SYSTEM ' +
+       '/TR "\"' + ExpandConstant('{uninstallexe}') + '\" /VERYSILENT /SUPPRESSMSGBOXES /NLS_PRE=1"',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopRunningAgent();
   Result := '';
 end;
 
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    CreateUninstallTask();
+end;
+
 function InitializeUninstall(): Boolean;
 var
   ResultCode: Integer;
 begin
-  // Hop thoai nhap ma nam trong NamLinhShield.exe (khong dung InputQuery cua Inno).
+  // Tac vu da xac thuc trong app (khoa go + TOTP): khong hoi lai.
+  if ExpandConstant('{param:NLS_PRE|0}') = '1' then
+  begin
+    Result := True;
+    Exit;
+  end;
+  // Go tu Programs and Features: hop thoai nhap ma TOTP nam trong NamLinhShield.exe.
   Result := Exec(ExpandConstant('{app}\NamLinhShield.exe'), 'uninstall-prompt', '', SW_SHOW,
                  ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;

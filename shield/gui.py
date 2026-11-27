@@ -29,6 +29,7 @@ MUTED = ("#6B7280", "#9CA3AF")
 CARD = ("#FFFFFF", "#1F2937")
 ERR = "#DC2626"
 OK = "#059669"
+UNINSTALL_TASK = "NamLinhShieldUninstall"  # tac vu co quyen cao, tao luc cai dat (xem installer)
 
 
 def _service_cmd() -> list:
@@ -253,6 +254,40 @@ class App(ctk.CTk):
         ctk.CTkButton(row, text="Gửi yêu cầu", height=38, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                       command=send).pack(side="left", padx=8)
 
+        # Go cai dat: 2 buoc (khoa go rieng, roi ma TOTP tren dien thoai phu huynh).
+        ctk.CTkButton(f, text="Gỡ cài đặt…", height=32, fg_color="transparent", border_width=1,
+                      border_color=ERR, text_color=ERR, hover_color=("#FEE2E2", "#3F1D1D"),
+                      command=self._uninstall_flow).pack(anchor="e", pady=(18, 0))
+
+    def _uninstall_flow(self):
+        from tkinter import messagebox
+
+        from . import device as D
+
+        D.ensure_device(self.base, _pc_name())
+        key = ctk.CTkInputDialog(text="Nhập khóa gỡ cài đặt (8 ký tự).\nPhụ huynh xem khóa này trên app điện thoại.",
+                                 title="Gỡ cài đặt").get_input()
+        if not key:
+            return
+        if not D.check_uninstall_key(self.base, key):
+            messagebox.showerror("Gỡ cài đặt", "Khóa gỡ không đúng.")
+            return
+        code = ctk.CTkInputDialog(text="Nhập mã 6 số đang hiện trên app phụ huynh.",
+                                  title="Gỡ cài đặt").get_input()
+        if not code:
+            return
+        if not D.check_uninstall(self.base, code):
+            messagebox.showerror("Gỡ cài đặt", "Mã 6 số không đúng hoặc đã hết hạn.")
+            return
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(["schtasks", "/Run", "/TN", UNINSTALL_TASK], check=True,
+                           creationflags=flags, capture_output=True)
+        except (OSError, subprocess.CalledProcessError):
+            messagebox.showerror("Gỡ cài đặt", "Không khởi chạy được trình gỡ. Liên hệ hỗ trợ.")
+            return
+        messagebox.showinfo("Gỡ cài đặt", "Đang gỡ cài đặt. Bảo vệ sẽ tắt khi hoàn tất.")
+
     def _dns_hits_today(self):
         import json
         try:
@@ -271,6 +306,17 @@ class App(ctk.CTk):
 
         scroll = ctk.CTkScrollableFrame(f, fg_color="transparent")
         scroll.pack(fill="both", expand=True)
+
+        from . import device as D
+
+        dev = D.ensure_device(self.base, _pc_name())
+        key_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
+        key_card.pack(fill="x", pady=(0, 12))
+        self._label(key_card, "Khóa gỡ cài đặt", size=14, bold=True)
+        self._label(key_card, "Nhập khóa này trên app phụ huynh. Khi trẻ gỡ, cần khóa này và mã 6 số trên điện thoại.",
+                    muted=True)
+        ctk.CTkLabel(key_card, text=dev.get("uninstall_key", ""), font=ctk.CTkFont(size=22, weight="bold"),
+                     text_color=ACCENT).pack(anchor="w", padx=12, pady=(0, 10))
 
         self._label(scroll, "Thống kê hôm nay", size=16, bold=True)
         apps = AU.AppUsage(self.base).today(self._today())

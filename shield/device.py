@@ -25,18 +25,50 @@ def load_device(data_dir: str):
     return data
 
 
-def ensure_device(data_dir: str, name: str) -> dict:
-    """Tao khoa go neu chua co. Khoa cu duoc giu nguyen de khong mat lien ket."""
-    existing = load_device(data_dir)
-    if existing:
-        return existing
-    data = {"name": name, "secret": totp.new_secret()}
+# Khoa go rieng 8 ky tu (bo cac ky tu de nham: 0/O, 1/I/L). Tre phai nhap khoa nay truoc khi nhap TOTP.
+KEY_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+KEY_LENGTH = 8
+
+
+def new_uninstall_key() -> str:
+    raw = "".join(secrets.choice(KEY_ALPHABET) for _ in range(KEY_LENGTH))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def _norm_key(key: str) -> str:
+    return (key or "").replace("-", "").replace(" ", "").strip().upper()
+
+
+def _save(data_dir: str, data: dict) -> None:
     path = os.path.join(data_dir, DEVICE_FILE)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(tmp, path)
+
+
+def ensure_device(data_dir: str, name: str) -> dict:
+    """Tao khoa go neu chua co. Khoa cu duoc giu nguyen de khong mat lien ket.
+
+    May cai tu ban cu chua co khoa go rieng: them vao, khong doi khoa TOTP.
+    """
+    existing = load_device(data_dir)
+    if existing:
+        if not existing.get("uninstall_key"):
+            existing["uninstall_key"] = new_uninstall_key()
+            _save(data_dir, existing)
+        return existing
+    data = {"name": name, "secret": totp.new_secret(), "uninstall_key": new_uninstall_key()}
+    _save(data_dir, data)
     return data
+
+
+def check_uninstall_key(data_dir: str, key: str) -> bool:
+    """Buoc 1 de go: khoa go rieng. Thieu device.json thi khong cho."""
+    dev = load_device(data_dir)
+    if not dev or not dev.get("uninstall_key"):
+        return False
+    return secrets.compare_digest(_norm_key(dev["uninstall_key"]), _norm_key(key))
 
 
 class Pairing:
@@ -72,7 +104,7 @@ def uninstall_allowed(secret: str, code: str, now: float = None) -> bool:
 
 
 def check_uninstall(data_dir: str, code: str, now: float = None) -> bool:
-    """Dung cho lenh check-uninstall (goi tu trinh go cai dat). Thieu device.json thi KHONG cho go."""
+    """Buoc 2 de go: ma TOTP. Dung cho lenh check-uninstall. Thieu device.json thi KHONG cho go."""
     dev = load_device(data_dir)
     if not dev:
         return False
