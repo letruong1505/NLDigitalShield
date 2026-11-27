@@ -2,7 +2,7 @@
 rem Build NamLinhShield.exe tren may Windows (Python 3.10+).
 setlocal
 python -m pip install -r requirements.txt pyinstaller || goto :err
-python -m PyInstaller --onefile --console --name NamLinhShield --add-data "shield\data;shield\data" run_shield.py || goto :err
+python -m PyInstaller --onefile --console --name NamLinhShield --collect-all customtkinter --add-data "shield\data;shield\data" run_shield.py || goto :err
 echo.
 echo Xong: dist\NamLinhShield.exe
 pause

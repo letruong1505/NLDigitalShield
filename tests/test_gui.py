@@ -9,16 +9,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 try:
     import tkinter
     tkinter.Tk().destroy()
+    import customtkinter  # noqa: F401
     HAS_DISPLAY = True
 except Exception:
     HAS_DISPLAY = False
+
+
+def _set(entry, value):
+    entry.delete(0, "end")
+    entry.insert(0, value)
 
 if HAS_DISPLAY:
     from shield import config as C
     from shield import gui
 
 
-@unittest.skipUnless(HAS_DISPLAY, "Khong co tkinter hoac man hinh (chay: xvfb-run python -m unittest tests.test_gui)")
+@unittest.skipUnless(HAS_DISPLAY, "Khong co tkinter/customtkinter hoac man hinh (chay: xvfb-run python -m unittest tests.test_gui)")
 class GuiTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -48,11 +54,11 @@ class GuiTest(unittest.TestCase):
     def test_first_run_setup_saves_config_and_starts_service(self):
         app = gui.App(self.base)
         try:
-            app.v_p1.set("abcdef")
-            app.v_p2.set("abcdef")
-            app.v_limit.set("90")
-            app.v_start.set("08:00")
-            app.v_end.set("20:00")
+            _set(app.e_p1, "abcdef")
+            _set(app.e_p2, "abcdef")
+            _set(app.e_limit, "90")
+            _set(app.e_start, "08:00")
+            _set(app.e_end, "20:00")
             app.t_games.insert("1.0", "Roblox.exe")
             app.v_startup.set(False)
             app.finish_setup()
@@ -67,11 +73,11 @@ class GuiTest(unittest.TestCase):
     def test_setup_rejects_bad_input_without_saving(self):
         app = gui.App(self.base)
         try:
-            app.v_p1.set("abcdef")
-            app.v_p2.set("zzzzzz")
-            app.v_limit.set("90")
-            app.v_start.set("08:00")
-            app.v_end.set("20:00")
+            _set(app.e_p1, "abcdef")
+            _set(app.e_p2, "zzzzzz")
+            _set(app.e_limit, "90")
+            _set(app.e_start, "08:00")
+            _set(app.e_end, "20:00")
             app.finish_setup()
             self.assertFalse(os.path.exists(os.path.join(self.base, "config.json")))
             self.assertEqual(self.started, [])
@@ -86,6 +92,21 @@ class GuiTest(unittest.TestCase):
         try:
             app.show_home()
             self.assertFalse(app.unlocked)
+        finally:
+            app.destroy()
+
+    def test_parent_tab_builds_after_unlock_and_saves(self):
+        cfg = C.load(os.path.join(self.base, "config.json"))
+        cfg["password"] = C.hash_password("abcdef")
+        C.save(os.path.join(self.base, "config.json"), cfg)
+        app = gui.App(self.base)
+        try:
+            app.unlocked = True
+            app.show_home(select_parent=True)
+            app.update()
+            app.cfg["daily_limit_minutes"] = 90
+            C.save(os.path.join(self.base, "config.json"), app.cfg)
+            self.assertEqual(C.load(os.path.join(self.base, "config.json"))["daily_limit_minutes"], 90)
         finally:
             app.destroy()
 
