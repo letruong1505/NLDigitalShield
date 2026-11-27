@@ -62,6 +62,8 @@ def _sync_policy(data_dir, cfg):
     domains = blocklist.domains_for(cfg, data_dir)
     if policy.sync_user(domains):
         logging.info("Da cap nhat chinh sach chan (%d ten mien)", len(domains))
+    if cfg["track_dns"] and policy.set_doh_off():
+        logging.info("Da tat DNS qua HTTPS trong Chrome/Edge")
 
 
 def _screenshot_tick(data_dir, cfg, state):

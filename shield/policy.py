@@ -55,3 +55,25 @@ def sync_machine(domains: list, wr=None) -> bool:
         wr = _winreg()
     _sync("HKEY_LOCAL_MACHINE", domains, wr)
     return True
+
+
+# Tat DNS qua HTTPS (DoH) trong Chrome va Edge. Neu khong tat, trinh duyet phan giai ten mien
+# qua HTTPS ben ngoai DNS cache cua Windows, khi do kiem tra ten mien se bi bo sot.
+DOH_KEYS = [r"SOFTWARE\Policies\Google\Chrome", r"SOFTWARE\Policies\Microsoft\Edge"]
+DOH_VALUE = "DnsOverHttpsMode"
+
+
+def set_doh_off(wr=None, root_name: str = "HKEY_CURRENT_USER") -> bool:
+    """Dat DnsOverHttpsMode = off cho Chrome va Edge. Nhanh HKLM can quyen Administrator."""
+    if wr is None:
+        if sys.platform != "win32":
+            return False
+        wr = _winreg()
+    root = getattr(wr, root_name)
+    for path in DOH_KEYS:
+        key = wr.CreateKey(root, path)
+        try:
+            wr.SetValueEx(key, DOH_VALUE, 0, wr.REG_SZ, "off")
+        finally:
+            wr.CloseKey(key)
+    return True
