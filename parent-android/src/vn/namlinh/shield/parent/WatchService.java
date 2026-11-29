@@ -14,6 +14,8 @@ import java.util.Set;
 public class WatchService extends Service {
     static final String PREFS = "nls_parent";
     static final String KEY_SEEN = "seen_request_ids";
+    static final String KEY_GAMES = "known_games";
+    static final String KEY_GAMES_SEEDED = "games_seeded";
     private static final long INTERVAL_MS = 20000L;
     private volatile boolean running = false;
     private Thread worker;
@@ -75,9 +77,28 @@ public class WatchService extends Service {
             }
             // Chi giu id dang cho duyet. Yeu cau da duyet/tu choi bien mat, neu xin lai se co id moi.
             prefs.edit().putStringSet(KEY_SEEN, current).apply();
+            checkNewGames(prefs, json);
         } catch (Exception e) {
             // Mat mang hoac sai token: thu lai o lan sau, khong dung dich vu.
         }
+    }
+
+    /**
+     * Bao khi may con cai game moi. Lan dau chay chi ghi nhan danh sach hien co, khong bao,
+     * de khi bat thong bao khong bi bao hang loat.
+     */
+    private void checkNewGames(SharedPreferences prefs, String json) throws Exception {
+        boolean seeded = prefs.getBoolean(KEY_GAMES_SEEDED, false);
+        Set<String> known = new HashSet<String>(prefs.getStringSet(KEY_GAMES, new HashSet<String>()));
+        int n = 0;
+        for (Devices.Game g : Devices.games(json)) {
+            String key = g.deviceId + "|" + g.name;
+            if (seeded && !known.contains(key)) {
+                Notifier.gameFound(this, 2000 + (n++ % 50), g.device, g.name);
+            }
+            known.add(key);
+        }
+        prefs.edit().putStringSet(KEY_GAMES, known).putBoolean(KEY_GAMES_SEEDED, true).apply();
     }
 
     @Override

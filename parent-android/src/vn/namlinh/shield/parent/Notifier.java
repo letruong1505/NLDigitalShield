@@ -14,6 +14,7 @@ import java.lang.reflect.Method;
 public final class Notifier {
     public static final String CH_WATCH = "watch";
     public static final String CH_REQUEST = "requests";
+    public static final String CH_GAME = "games";
     public static final int ID_WATCH = 1;
 
     private Notifier() {}
@@ -28,8 +29,11 @@ public final class Notifier {
                     .newInstance(CH_WATCH, "Dang theo doi", 2 /* IMPORTANCE_LOW */);
             Object req = chClass.getConstructor(String.class, CharSequence.class, int.class)
                     .newInstance(CH_REQUEST, "Yeu cau xin them gio", 4 /* IMPORTANCE_HIGH */);
+            Object game = chClass.getConstructor(String.class, CharSequence.class, int.class)
+                    .newInstance(CH_GAME, "Game mới trên máy con", 3 /* IMPORTANCE_DEFAULT */);
             create.invoke(nm, watch);
             create.invoke(nm, req);
+            create.invoke(nm, game);
         } catch (Exception e) {
             // Khong tao duoc kenh thi thong bao van hien o cac ban cu.
         }
@@ -57,6 +61,22 @@ public final class Notifier {
                 .setContentIntent(openApp(ctx))
                 .setOngoing(true)
                 .build();
+    }
+
+    /** Bao co game moi duoc cai tren may con. */
+    public static void gameFound(Context ctx, int id, String device, String game) {
+        try {
+            Notification n = builder(ctx, CH_GAME)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("Máy con vừa cài game mới")
+                    .setContentText(device + ": " + game)
+                    .setContentIntent(openApp(ctx))
+                    .setAutoCancel(true)
+                    .build();
+            ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id, n);
+        } catch (Exception e) {
+            // Bo qua loi thong bao.
+        }
     }
 
     /** Thong bao yeu cau xin them gio (uu tien cao, hien ngay). */

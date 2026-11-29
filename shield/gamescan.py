@@ -223,6 +223,31 @@ def _uninstall_entries(winreg) -> list:
     return out
 
 
+# Tu khoa nhan dien game trong danh sach chuong trinh da cai (khong phai Steam/Epic).
+GAME_HINTS = (
+    "roblox", "minecraft", "valorant", "league of legends", "liên quân", "lien quan",
+    "fortnite", "gta", "counter-strike", "cs2", "dota", "free fire", "pubg", "genshin",
+    "fifa", "ea sports", "ea app", "battle.net", "riot", "garena", "call of duty",
+    "among us", "ubisoft", "overwatch", "apex legends", "wuthering", "clash of clans",
+)
+NOT_GAMES = {"steam", "steamvr", "epic games launcher"}
+
+
+def looks_like_game(g: dict) -> bool:
+    """Steam/Epic la game. Chuong trinh cai san chi tinh khi ten khop tu khoa game."""
+    name = (g.get("name") or "").strip().lower()
+    if not name or name in NOT_GAMES:
+        return False
+    if g.get("source") in ("steam", "epic"):
+        return True
+    return any(h in name for h in GAME_HINTS)
+
+
+def game_list() -> list:
+    """Danh sach game de bao cao len phu huynh (da loc chuong trinh thuong)."""
+    return [g for g in scan_all() if looks_like_game(g)]
+
+
 def collect_install_dirs() -> list:
     """Cac thu muc cai game, lay tu scan_all()."""
     seen, out = set(), []

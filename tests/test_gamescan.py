@@ -87,3 +87,19 @@ class OnlineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LooksLikeGameTest(unittest.TestCase):
+    def test_steam_and_epic_are_games(self):
+        self.assertTrue(G.looks_like_game({"name": "Anything", "source": "steam"}))
+        self.assertTrue(G.looks_like_game({"name": "Anything", "source": "epic"}))
+
+    def test_installed_program_needs_game_hint(self):
+        self.assertTrue(G.looks_like_game({"name": "Roblox Player", "source": "installed"}))
+        self.assertTrue(G.looks_like_game({"name": "Liên Quân Mobile", "source": "installed"}))
+        self.assertFalse(G.looks_like_game({"name": "Google Chrome", "source": "installed"}))
+        self.assertFalse(G.looks_like_game({"name": "Git", "source": "installed"}))
+
+    def test_launchers_and_empty_names_are_not_games(self):
+        self.assertFalse(G.looks_like_game({"name": "Steam", "source": "installed"}))
+        self.assertFalse(G.looks_like_game({"name": "", "source": "steam"}))

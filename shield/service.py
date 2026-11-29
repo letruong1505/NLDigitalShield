@@ -191,7 +191,7 @@ def run(data_dir: str, once: bool = False) -> None:
             if time.time() - game_state.get("games_at", 0) >= 300:
                 game_state["games_at"] = time.time()
                 try:
-                    SN.save_games(data_dir, GS.scan_all())
+                    SN.save_games(data_dir, GS.game_list())
                 except Exception:
                     logging.exception("Quet game that bai")
 
