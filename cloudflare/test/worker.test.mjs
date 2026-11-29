@@ -144,3 +144,53 @@ test("snapshot duoc lam sach va gioi han, parent doc duoc", async () => {
   assert.equal(snap.games[0].name, "Roblox");
   assert.equal(snap.extra_field, undefined);
 });
+
+test("ghep QR: may con tao ma, app doi ma lay token rieng, ma dung mot lan", async () => {
+  const env = await setup();
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: SECRET });
+  assert.equal(pc.status, 200);
+  assert.match(pc.data.code, /^[0-9]{8}$/);
+
+  const pair = await call(env, "POST", "/api/parent/pair", { body: { code: pc.data.code } });
+  assert.equal(pair.status, 200);
+  assert.ok(pair.data.token.length >= 64);
+  assert.equal(pair.data.device_id, DEV);
+
+  const list = await call(env, "GET", "/api/parent/devices", { token: pair.data.token });
+  assert.equal(list.status, 200);
+
+  const again = await call(env, "POST", "/api/parent/pair", { body: { code: pc.data.code } });
+  assert.equal(again.status, 404);
+});
+
+test("ghep QR: ma sai hoac het han bi tu choi", async () => {
+  const env = await setup();
+  const bad = await call(env, "POST", "/api/parent/pair", { body: { code: "12345678" } });
+  assert.equal(bad.status, 404);
+  const malformed = await call(env, "POST", "/api/parent/pair", { body: { code: "abc" } });
+  assert.equal(malformed.status, 400);
+
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: SECRET });
+  const rec = await env.NLS_KV.get("pair:" + pc.data.code, "json");
+  await env.NLS_KV.put("pair:" + pc.data.code, JSON.stringify({ ...rec, exp: Date.now() - 1 }));
+  const expired = await call(env, "POST", "/api/parent/pair", { body: { code: pc.data.code } });
+  assert.equal(expired.status, 404);
+});
+
+test("ghep QR: token rieng gui dung cho cac lenh phu huynh, token sai bi tu choi", async () => {
+  const env = await setup();
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: SECRET });
+  const pair = await call(env, "POST", "/api/parent/pair", { body: { code: pc.data.code } });
+  const cmd = await call(env, "POST", "/api/parent/command", {
+    token: pair.data.token, body: { device_id: DEV, type: "lock_now" },
+  });
+  assert.equal(cmd.status, 200);
+  const fake = await call(env, "GET", "/api/parent/devices", { token: "khong-co" });
+  assert.equal(fake.status, 401);
+});
+
+test("ma ghep chi may con xac thuc moi tao duoc", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: "x".repeat(43) });
+  assert.equal(r.status, 401);
+});

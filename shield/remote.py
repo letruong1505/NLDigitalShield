@@ -67,6 +67,10 @@ class Remote:
         )
         return resp.get("commands", [])
 
+    def create_pair_code(self) -> dict:
+        """Xin ma ghep 8 so de app phu huynh quet QR (dung 1 lan, het han sau 10 phut)."""
+        return _request(self.base_url + "/api/device/pair-code", {}, self._headers())
+
     def request_minutes(self, minutes: int) -> dict:
         if not (1 <= minutes <= MAX_MINUTES):
             raise ValueError(f"So phut phai tu 1 den {MAX_MINUTES}")

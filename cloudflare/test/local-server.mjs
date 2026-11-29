@@ -13,6 +13,7 @@ export class MemKV {
     return type === "json" ? JSON.parse(v) : v;
   }
   async put(key, value) { this.m.set(key, String(value)); }
+  async delete(key) { this.m.delete(key); }
   async list({ prefix = "" } = {}) {
     return { keys: [...this.m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) };
   }

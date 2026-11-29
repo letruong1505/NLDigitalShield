@@ -1,0 +1,47 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: ZXing
+Source: https://github.com/zxing/zxing/archive/zxing-3.4.0.tar.gz
+Files-Excluded: docs/js/*
+ core/src/test/resources/blackbox/*
+ .github
+ .gitattributes
+ .gitignore
+ .travis.yml
+ android* 
+Comment: Remove minified Javascript code and more for tests and vcs
+
+Files: *
+Copyright: 2007-2019, ZXing authors
+License: Apache-2.0
+
+Files:
+ core/src/main/java/com/google/zxing/datamatrix/encoder/*
+ core/src/test/java/com/google/zxing/datamatrix/encoder/*
+Copyright: 2006-2007, Jeremias Märki
+License: Apache-2.0
+
+Files: docs/css/apache-maven-fluido-*
+Copyright: 2013, Twitter Inc
+License: Apache-2.0
+
+Files:
+ docs/images/application-certificate.png
+ docs/images/drive-harddisk.png
+ docs/images/icon_info_sml.gif
+ docs/images/internet-web-browser.png
+ docs/images/update.gif
+Copyright: 2003, 2004, Jakub Steiner
+License: public-domain
+Comment: these icons come from the Tango icon set
+
+Files: debian/*
+Copyright: 2019, Mechtilde Stehmann <mechtilde@debian.org>
+License: Apache-2.0
+
+License: Apache-2.0
+ On Debian systems, the full text of the Apache-2.0 license
+ can be found in the file '/usr/share/common-licenses/Apache-2.0'
+
+License: public-domain
+ On Debian systems, the full text of this license can be found as CC0 in
+ the file '/usr/share/common-licenses/CC0-1.0'

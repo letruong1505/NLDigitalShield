@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     /** Relay mac dinh, phu huynh khong can nhap. */
     static final String DEFAULT_RELAY = "https://namlinh-shield-relay.namlinh.workers.dev";
     private static final int MAX_GAME_LINES = 30;
+    private static final int REQ_QR = 7;
     private static final long REFRESH_GAP_MS = 60000L;
 
     private static final int GREEN = 0xFF059669;
@@ -300,6 +301,13 @@ public class MainActivity extends Activity {
         LinearLayout connCard = card(0);
         TextView toggle = title("Cài đặt kết nối ▾");
         toggle.setPadding(0, 0, 0, 0);
+        connCard.addView(muted("Mở trang Phụ huynh trên máy con và quét mã QR để ghép. Không cần nhập gì."));
+        connCard.addView(button("Quét QR để ghép máy", Theme.PURPLE, 0xFFFFFFFF, false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivityForResult(new Intent(MainActivity.this, QrScanActivity.class), REQ_QR);
+            }
+        }));
         connCard.addView(toggle);
         connectionBox = new LinearLayout(this);
         connectionBox.setOrientation(LinearLayout.VERTICAL);
@@ -341,6 +349,73 @@ public class MainActivity extends Activity {
         scroll.setBackgroundColor(Theme.bg(this));
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_QR && resultCode == RESULT_OK && data != null) {
+            pairFromPayload(data.getStringExtra(QrScanActivity.EXTRA_PAYLOAD));
+        }
+    }
+
+    /**
+     * Doc noi dung QR: luu khoa TOTP, khoa go va relay, roi doi ma ghep lay token phu huynh rieng.
+     * Khoa khong di qua relay; relay chi thay ma ghep dung mot lan.
+     */
+    private void pairFromPayload(final String payload) {
+        final JSONObject data;
+        try {
+            data = new JSONObject(payload == null ? "" : payload);
+        } catch (Exception e) {
+            Toast.makeText(this, "Mã QR không đúng định dạng", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (data.optInt("v") != 1) {
+            Toast.makeText(this, "Mã QR không phải của Nam Linh Shield", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String relay = data.optString("relay");
+        final String code = data.optString("code");
+        final String totp = data.optString("totp");
+        final String uk = data.optString("uk");
+        if (relay.isEmpty() || code.isEmpty() || totp.isEmpty() || uk.isEmpty()) {
+            Toast.makeText(this, "Mã QR thiếu thông tin", Toast.LENGTH_LONG).show();
+            return;
+        }
+        prefs().edit()
+                .putString(KEY_SECRET, totp)
+                .putString(KEY_UNINSTALL, uk.toUpperCase())
+                .putString(KEY_RELAY, relay)
+                .apply();
+        refreshCode();
+        devicesMsg.setText("Đang ghép điện thoại...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String message;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("code", code);
+                    String resp = RelayClient.post(relay, "", "/api/parent/pair", body.toString());
+                    String token = new JSONObject(resp).optString("token");
+                    if (token.isEmpty()) throw new IllegalStateException("relay không cấp token");
+                    prefs().edit().putString(KEY_TOKEN, token).apply();
+                    message = "Đã ghép điện thoại. Có thể bắt đầu theo dõi.";
+                } catch (Exception e) {
+                    message = "Ghép thất bại: " + e.getMessage() + ". Tạo mã QR mới trên máy con.";
+                }
+                final String text = message;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
+                        lastLoad = 0;
+                        loadDevices(true);
+                    }
+                });
+            }
+        }).start();
     }
 
     private boolean isWatching() {

@@ -18,6 +18,7 @@ from . import appusage as AU
 from . import config as C
 from . import dnswatch as DW
 from . import gamequota as GQ
+from . import pairqr as P
 from . import remote as R
 from . import settings as S
 from . import startup as SU
@@ -320,6 +321,37 @@ class App(ctk.CTk):
         self._label(key_card, "Khóa TOTP (dán vào app phụ huynh Android, ô 'Khóa bí mật'):", muted=True)
         ctk.CTkLabel(key_card, text=dev.get("secret", ""), font=ctk.CTkFont(family="Courier", size=13),
                      text_color=ACCENT, wraplength=640, justify="left").pack(anchor="w", padx=12, pady=(0, 12))
+
+        qr_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
+        qr_card.pack(fill="x", pady=(0, 12))
+        self._label(qr_card, "Ghép điện thoại bằng QR", size=14, bold=True)
+        self._label(qr_card, "Trên điện thoại, mở Nam Linh Shield, bấm Quét QR rồi đưa camera vào mã này. "
+                             "Không cần nhập gì thêm.", muted=True)
+        qr_img = ctk.CTkLabel(qr_card, text="")
+        qr_img.pack(padx=12, pady=6)
+        qr_msg = ctk.CTkLabel(qr_card, text="", text_color=MUTED, wraplength=640, justify="left")
+        qr_msg.pack(anchor="w", padx=12)
+
+        def make_qr():
+            rc = self._remote_config()
+            if not rc:
+                qr_msg.configure(text="Máy này chưa ghép với relay. Hãy ghép relay trước.", text_color=ERR)
+                return
+            try:
+                pair = R.Remote(rc["url"], rc["device_id"], rc["secret"]).create_pair_code()
+                payload = P.build_payload(rc["url"], pair["code"], dev["secret"], dev["uninstall_key"])
+                pil = P.make_qr_image(payload)
+            except (R.RemoteError, OSError, ValueError, KeyError) as ex:
+                qr_msg.configure(text=f"Không tạo được mã QR: {ex}", text_color=ERR)
+                return
+            qr_image = ctk.CTkImage(light_image=pil, dark_image=pil, size=(260, 260))
+            qr_img.configure(image=qr_image, text="")
+            qr_img.image = qr_image  # giu tham chieu de khong bi thu hoi
+            qr_msg.configure(text="Mã có hiệu lực 10 phút và chỉ dùng được một lần. "
+                                  "Tạo mã mới nếu hết hạn.", text_color=MUTED)
+
+        ctk.CTkButton(qr_card, text="Tạo mã QR", height=38, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      command=make_qr).pack(anchor="w", padx=12, pady=(4, 12))
 
         self._label(scroll, "Thống kê hôm nay", size=16, bold=True)
         apps = AU.AppUsage(self.base).today(self._today())

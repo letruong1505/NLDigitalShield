@@ -19,8 +19,11 @@ VERSION_NAME=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManife
 rm -rf build "$OUT_DIR" && mkdir -p build/classes build/gen build/dex "$OUT_DIR"
 
 aapt package -f -M AndroidManifest.xml -S res -I "$ANDROID_JAR" -J build/gen -F build/res.apk
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -cp "$ANDROID_JAR" \
+ZXING_JAR="libs/zxing-core-3.4.1.jar"
+javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -cp "$ANDROID_JAR:$ZXING_JAR" \
   -d build/classes $(find src build/gen -name '*.java')
+# Dong goi cac lop ZXing vao APK (dex cung voi ung dung).
+(cd build/classes && unzip -q -o "../../$ZXING_JAR" -x 'META-INF/*')
 dalvik-exchange --dex --output=build/dex/classes.dex build/classes
 cp build/res.apk build/unsigned.apk
 (cd build/dex && aapt add ../unsigned.apk classes.dex)

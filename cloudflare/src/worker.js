@@ -129,9 +129,25 @@ async function sha256hex(text) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function isParent(req, env) {
+const PAIR_TTL_MS = 10 * 60 * 1000;
+const PAIR_CODE_RE = /^[0-9]{8}$/;
+
+// Phu huynh: token chung (PARENT_TOKEN) hoac token cap rieng khi ghep bang QR (luu bang hash).
+async function isParent(req, env) {
   const t = bearer(req);
-  return Boolean(env.PARENT_TOKEN) && t.length > 0 && t === env.PARENT_TOKEN;
+  if (!t) return false;
+  if (env.PARENT_TOKEN && t === env.PARENT_TOKEN) return true;
+  const rec = await env.NLS_KV.get("ptok:" + (await sha256hex(t)), "json");
+  return Boolean(rec);
+}
+
+function newPairCode() {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 100000000;
+  return String(n).padStart(8, "0");
+}
+
+function newParentToken() {
+  return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function readJson(req) {
@@ -205,7 +221,7 @@ export default {
 
       // Phu huynh ghep may: gui device_id + secret (secret do may con tao ra).
       if (m === "POST" && p === "/api/device/register") {
-        if (!isParent(req, env)) return json({ error: "unauthorized" }, 401);
+        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
         if (!b || !DEVICE_ID_RE.test(b.device_id) || typeof b.secret !== "string" || b.secret.length < 32) {
           return json({ error: "bad request" }, 400);
@@ -238,6 +254,34 @@ export default {
         return json({ commands: dev.commands });
       }
 
+      // May con tao ma ghep 8 so cho app phu huynh (dung 1 lan, het han sau 10 phut).
+      if (m === "POST" && p === "/api/device/pair-code") {
+        const auth = await authDevice(req, env);
+        if (!auth) return json({ error: "unauthorized" }, 401);
+        let code = newPairCode();
+        while (await env.NLS_KV.get("pair:" + code)) code = newPairCode();
+        await env.NLS_KV.put("pair:" + code, JSON.stringify({
+          device_id: auth.id, exp: Date.now() + PAIR_TTL_MS, fails: 0,
+        }));
+        return json({ code, expires_in: PAIR_TTL_MS / 1000 });
+      }
+
+      // App phu huynh doi ma ghep lay token rieng. Khong can token truoc do.
+      if (m === "POST" && p === "/api/parent/pair") {
+        const b = await readJson(req);
+        const code = String((b && b.code) || "").trim();
+        if (!PAIR_CODE_RE.test(code)) return json({ error: "ma khong hop le" }, 400);
+        const rec = await env.NLS_KV.get("pair:" + code, "json");
+        if (!rec || Date.now() > rec.exp) {
+          if (rec) await env.NLS_KV.delete("pair:" + code);
+          return json({ error: "ma sai hoac da het han" }, 404);
+        }
+        await env.NLS_KV.delete("pair:" + code);
+        const token = newParentToken();
+        await env.NLS_KV.put("ptok:" + (await sha256hex(token)), JSON.stringify({ created: Date.now() }));
+        return json({ token, device_id: rec.device_id });
+      }
+
       // May con xin them gio.
       if (m === "POST" && p === "/api/device/request") {
         const auth = await authDevice(req, env);
@@ -256,7 +300,7 @@ export default {
 
       // Phu huynh xem danh sach may.
       if (m === "GET" && p === "/api/parent/devices") {
-        if (!isParent(req, env)) return json({ error: "unauthorized" }, 401);
+        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
         const list = await env.NLS_KV.list({ prefix: "dev:" });
         const devices = [];
         for (const k of list.keys) {
@@ -269,7 +313,7 @@ export default {
 
       // Phu huynh gui lenh: cong gio, khoa ngay, hoac tu choi yeu cau.
       if (m === "POST" && p === "/api/parent/command") {
-        if (!isParent(req, env)) return json({ error: "unauthorized" }, 401);
+        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
         if (!b || !DEVICE_ID_RE.test(b.device_id) || !PARENT_COMMANDS.has(b.type)) {
           return json({ error: "bad request" }, 400);
