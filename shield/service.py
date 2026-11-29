@@ -7,6 +7,8 @@ from datetime import datetime
 
 from . import appusage as AU
 from . import blocklist
+from . import device as DV
+from . import emergency as EM
 from . import config as C
 from . import dnswatch as DW
 from . import gamequota as GQ
@@ -35,6 +37,26 @@ def setup_logging(data_dir: str) -> None:
     )
 
 
+def _emergency_handlers(data_dir):
+    dev = DV.load_device(data_dir)
+    if not dev:
+        return {}
+    secret = dev["secret"]
+    return {
+        "emergency_lock": lambda: EM.start(data_dir, secret, time.time(), W.lock_screen),
+        "emergency_unlock": lambda: EM.stop(data_dir),
+    }
+
+
+def _emergency_tick(data_dir):
+    dev = DV.load_device(data_dir)
+    if dev:
+        try:
+            EM.rotate(data_dir, dev["secret"], time.time())
+        except Exception:
+            logging.exception("Doi ma khan cap that bai")
+
+
 def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
     """Tra ve danh sach ack con can gui o lan sau. Loi mang khong lam dung vong lap."""
     rc = R.load_config(os.path.join(data_dir, R.CONFIG_FILE))
@@ -52,7 +74,8 @@ def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
         }
         commands = client.sync(rstatus, pending_acks)
         state = R.load_state(state_path)
-        new_acks = R.apply_commands(commands, state, usage, today, W.lock_screen, logging.info)
+        new_acks = R.apply_commands(commands, state, usage, today, W.lock_screen, logging.info,
+                                    handlers=_emergency_handlers(data_dir))
         R.save_state(state_path, state)
         return new_acks
     except R.RemoteError as e:
@@ -189,6 +212,7 @@ def run(data_dir: str, once: bool = False) -> None:
 
             _game_quota_tick(data_dir, cfg, today, game_state)
             _tracking_tick(data_dir, cfg, today, track_state)
+            _emergency_tick(data_dir)
 
             if time.time() - game_state.get("games_at", 0) >= 300:
                 game_state["games_at"] = time.time()

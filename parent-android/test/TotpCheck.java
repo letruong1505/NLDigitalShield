@@ -11,5 +11,8 @@ public class TotpCheck {
         System.out.println("T=1111111109 -> " + got2 + " (RFC 8 so 07081804 -> 081804)");
         if (!got2.equals("081804")) System.exit(1);
         System.out.println("secondsLeft(60)=" + Totp.secondsLeft(60L));
+        String em = Totp.emergencyCode("JBSWY3DPEHPK3PXP", 1700000000L);
+        System.out.println("emergency -> " + em + (em.equals("67588998") ? " OK" : " SAI"));
+        if (!em.equals("67588998")) System.exit(1);
     }
 }

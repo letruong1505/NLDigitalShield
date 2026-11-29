@@ -322,6 +322,30 @@ class App(ctk.CTk):
         ctk.CTkLabel(key_card, text=dev.get("secret", ""), font=ctk.CTkFont(family="Courier", size=13),
                      text_color=ACCENT, wraplength=640, justify="left").pack(anchor="w", padx=12, pady=(0, 12))
 
+        em_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
+        em_card.pack(fill="x", pady=(0, 12))
+        self._label(em_card, "Khóa khẩn cấp", size=14, bold=True)
+        self._label(em_card, "Nhập mật khẩu Windows của tài khoản con. Khi phụ huynh bấm Khóa khẩn cấp trên điện thoại, "
+                             "mật khẩu sẽ tạm đổi thành mã 8 số (đổi mỗi 5 phút). Mở khóa sẽ khôi phục mật khẩu này.",
+                    muted=True)
+        from . import emergency as EM
+        em_entry = ctk.CTkEntry(em_card, show="*", width=320, placeholder_text="Mật khẩu Windows của con")
+        em_entry.pack(anchor="w", padx=12, pady=(4, 6))
+        em_msg = ctk.CTkLabel(em_card, text="", text_color=MUTED, wraplength=640, justify="left")
+        em_msg.pack(anchor="w", padx=12, pady=(0, 4))
+
+        def save_emergency_password():
+            pw = em_entry.get()
+            user = os.environ.get("USERNAME", "")
+            if EM.save_password(self.base, user, pw):
+                em_entry.delete(0, "end")
+                em_msg.configure(text="Đã lưu. Khóa khẩn cấp đã sẵn sàng.", text_color=ACCENT)
+            else:
+                em_msg.configure(text="Mật khẩu không đúng với tài khoản đang đăng nhập.", text_color=MUTED)
+
+        ctk.CTkButton(em_card, text="Lưu mật khẩu", command=save_emergency_password).pack(
+            anchor="w", padx=12, pady=(0, 12))
+
         qr_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
         qr_card.pack(fill="x", pady=(0, 12))
         self._label(qr_card, "Ghép điện thoại bằng QR", size=14, bold=True)

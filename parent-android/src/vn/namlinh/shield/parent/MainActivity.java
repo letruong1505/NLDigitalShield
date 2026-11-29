@@ -507,7 +507,10 @@ public class MainActivity extends Activity {
                     body.put("type", type);
                     if (minutes > 0) body.put("minutes", minutes);
                     RelayClient.post(relay, token, "/api/parent/command", body.toString());
-                    msg = "lock_now".equals(type) ? "Đã gửi lệnh khóa máy" : "Đã cộng " + minutes + " phút";
+                    if ("lock_now".equals(type)) msg = "Đã gửi lệnh khóa máy";
+                    else if ("emergency_lock".equals(type)) msg = "Đã gửi lệnh khóa khẩn cấp";
+                    else if ("emergency_unlock".equals(type)) msg = "Đã gửi lệnh mở khóa khẩn cấp";
+                    else msg = "Đã cộng " + minutes + " phút";
                 } catch (Exception e) {
                     msg = "Gửi lệnh thất bại: " + e.getMessage();
                 }
@@ -632,6 +635,30 @@ public class MainActivity extends Activity {
             }
         }));
         status.addView(actions);
+
+        LinearLayout emergency = new LinearLayout(this);
+        emergency.setOrientation(LinearLayout.HORIZONTAL);
+        emergency.setPadding(0, dp(8), 0, 0);
+        emergency.addView(tileButton("Khóa khẩn cấp", RED, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendCommand(id, "emergency_lock", 0);
+                showEmergencyCode(true);
+            }
+        }));
+        emergency.addView(tileButton("Xem mã", Theme.PURPLE, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showEmergencyCode(false);
+            }
+        }));
+        emergency.addView(tileButton("Mở khóa", Theme.OK, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendCommand(id, "emergency_unlock", 0);
+            }
+        }));
+        status.addView(emergency);
         if (!online) {
             status.addView(muted("Số liệu bên dưới là lần cuối máy con kết nối. Lệnh sẽ áp dụng khi máy bật lại."));
         }
@@ -681,6 +708,30 @@ public class MainActivity extends Activity {
                 hcard.addView(muted("• " + h.optString("host") + "  (" + h.optInt("count") + " lần)"));
             }
             content.addView(hcard);
+        }
+    }
+
+    /** Hien ma khan cap 8 so (doi moi 5 phut), tinh tu khoa TOTP da luu tren dien thoai. */
+    private void showEmergencyCode(final boolean afterLock) {
+        final String secret = prefs().getString(KEY_SECRET, "");
+        if (secret.isEmpty()) {
+            Toast.makeText(this, "Chưa có khóa bí mật. Hãy ghép máy lại.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            long now = System.currentTimeMillis() / 1000L;
+            String code = Totp.emergencyCode(secret, now);
+            int left = Totp.emergencySecondsLeft(now);
+            String text = "Mã khẩn cấp: " + code + "\n\nĐổi sau " + (left / 60) + " phút " + (left % 60) + " giây."
+                    + "\n\nNhập mã này trên màn hình khóa của con để mở máy."
+                    + (afterLock ? "\n\nMã mới sẽ tự đổi theo thời gian. Mở khóa bằng nút \"Mở khóa\"." : "");
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Mã khẩn cấp")
+                    .setMessage(text)
+                    .setPositiveButton("Đóng", null)
+                    .show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Không tính được mã: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 

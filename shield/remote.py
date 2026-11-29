@@ -103,7 +103,8 @@ def save_state(path: str, state: dict) -> None:
         json.dump(state, f)
 
 
-def apply_commands(commands: list, state: dict, usage, today: str, lock_fn, log=lambda m: None) -> list:
+def apply_commands(commands: list, state: dict, usage, today: str, lock_fn, log=lambda m: None,
+                   handlers=None) -> list:
     """Ap dung cac lenh chua thuc hien. Tra ve danh sach id can gui ack.
 
     Lenh da ap dung duoc ghi vao state["applied"] de tranh cong gio hai lan
@@ -125,6 +126,11 @@ def apply_commands(commands: list, state: dict, usage, today: str, lock_fn, log=
             elif kind == "lock_now":
                 log("Phu huynh yeu cau khoa may")
                 lock_fn()
+            elif kind in (handlers or {}):
+                # Lenh nao that bai thi khong xac nhan, server gui lai o lan dong bo sau.
+                if handlers[kind]() is False:
+                    log(f"Lenh {kind} chua thuc hien duoc, se thu lai")
+                    continue
             else:
                 log(f"Bo qua lenh khong ho tro: {kind}")
             applied.append(cid)

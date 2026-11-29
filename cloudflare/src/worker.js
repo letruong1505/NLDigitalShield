@@ -104,7 +104,7 @@ setInterval(function () { if (token) refresh(); }, 30000);
 
 const DEVICE_ID_RE = /^dev-[a-f0-9]{12}$/;
 const MAX_MINUTES = 240;
-const PARENT_COMMANDS = new Set(["grant_minutes", "lock_now", "deny_request"]);
+const PARENT_COMMANDS = new Set(["grant_minutes", "lock_now", "deny_request", "emergency_lock", "emergency_unlock"]);
 
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
