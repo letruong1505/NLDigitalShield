@@ -162,8 +162,21 @@ async function getDevice(env, id) {
   return env.NLS_KV.get("dev:" + id, "json");
 }
 
+// Danh sach id may (khong dung KV list: goi list bi gioi han 1000 lan/ngay tren goi mien phi).
+const DEV_INDEX = "devidx";
+
+async function getDeviceIds(env) {
+  const ids = await env.NLS_KV.get(DEV_INDEX, "json");
+  return Array.isArray(ids) ? ids : [];
+}
+
 async function putDevice(env, id, dev) {
   await env.NLS_KV.put("dev:" + id, JSON.stringify(dev));
+  const ids = await getDeviceIds(env);
+  if (!ids.includes(id)) {
+    ids.push(id);
+    await env.NLS_KV.put(DEV_INDEX, JSON.stringify(ids));
+  }
 }
 
 async function authDevice(req, env) {
@@ -302,10 +315,9 @@ export default {
       // Phu huynh xem danh sach may.
       if (m === "GET" && p === "/api/parent/devices") {
         if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
-        const list = await env.NLS_KV.list({ prefix: "dev:" });
+        const ids = await getDeviceIds(env);
         const devices = [];
-        for (const k of list.keys) {
-          const id = k.name.slice(4);
+        for (const id of ids) {
           const dev = await getDevice(env, id);
           if (dev) devices.push(publicDevice(id, dev));
         }
