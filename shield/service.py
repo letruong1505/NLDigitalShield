@@ -122,10 +122,12 @@ def _game_quota_tick(data_dir, cfg, today, state):
 
 def _tracking_tick(data_dir, cfg, today, state):
     """Ghi thoi gian dung ung dung (khi may mo, khong bi khoa) va kiem tra DNS theo chu ky 60 giay."""
-    if cfg["track_apps"] and not W.is_locked():
-        name = AU.foreground_process_name()
-        if name:
+    if cfg["track_apps"]:
+        locked = W.is_locked()
+        name = "" if locked else AU.foreground_process_name()
+        if not locked and name:
             AU.AppUsage(data_dir).add(today, name, TICK_SECONDS)
+        SN.save_current(data_dir, name)
     if cfg["track_dns"] and time.time() - state.get("dns_at", 0) >= 60:
         state["dns_at"] = time.time()
         blocked = set(blocklist.domains_for(cfg, data_dir, limit=10**9))

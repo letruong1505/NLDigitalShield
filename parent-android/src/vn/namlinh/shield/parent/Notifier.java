@@ -63,6 +63,22 @@ public final class Notifier {
                 .build();
     }
 
+    /** Thong bao chung (may bat/tat, ...). */
+    public static void info(Context ctx, int id, String title, String text) {
+        try {
+            Notification n = builder(ctx, CH_GAME)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setContentIntent(openApp(ctx))
+                    .setAutoCancel(true)
+                    .build();
+            ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id, n);
+        } catch (Exception e) {
+            // Bo qua loi thong bao.
+        }
+    }
+
     /** Bao co game moi duoc cai tren may con. */
     public static void gameFound(Context ctx, int id, String device, String game) {
         try {

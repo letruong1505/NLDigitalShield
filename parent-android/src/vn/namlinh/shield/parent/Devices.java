@@ -47,6 +47,22 @@ public final class Devices {
         return out;
     }
 
+    /** May coi la dang bat neu relay nhan duoc dong bo trong 2 phut gan day (may con dong bo moi 30 giay). */
+    public static final long ONLINE_WINDOW_MS = 120000L;
+
+    public static boolean online(JSONObject device, long nowMs) {
+        long seen = device.optLong("last_seen", 0);
+        return seen > 0 && nowMs - seen < ONLINE_WINDOW_MS;
+    }
+
+    /** Ung dung dang dung tren may con (rong neu khong biet hoac may dang khoa). */
+    public static String currentApp(JSONObject device) {
+        JSONObject sn = snapshot(device);
+        if (sn == null) return "";
+        JSONObject c = sn.optJSONObject("current_app");
+        return c == null ? "" : c.optString("name", "");
+    }
+
     static JSONObject snapshot(JSONObject device) {
         JSONObject st = device.optJSONObject("status");
         return st == null ? null : st.optJSONObject("snapshot");

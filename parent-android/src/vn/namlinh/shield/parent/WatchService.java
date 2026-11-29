@@ -16,6 +16,8 @@ public class WatchService extends Service {
     static final String KEY_SEEN = "seen_request_ids";
     static final String KEY_GAMES = "known_games";
     static final String KEY_GAMES_SEEDED = "games_seeded";
+    static final String KEY_ONLINE = "online_devices";
+    static final String KEY_ONLINE_SEEDED = "online_seeded";
     private static final long INTERVAL_MS = 20000L;
     private volatile boolean running = false;
     private Thread worker;
@@ -78,6 +80,7 @@ public class WatchService extends Service {
             // Chi giu id dang cho duyet. Yeu cau da duyet/tu choi bien mat, neu xin lai se co id moi.
             prefs.edit().putStringSet(KEY_SEEN, current).apply();
             checkNewGames(prefs, json);
+            checkOnline(prefs, json);
         } catch (Exception e) {
             // Mat mang hoac sai token: thu lai o lan sau, khong dung dich vu.
         }
@@ -99,6 +102,31 @@ public class WatchService extends Service {
             known.add(key);
         }
         prefs.edit().putStringSet(KEY_GAMES, known).putBoolean(KEY_GAMES_SEEDED, true).apply();
+    }
+
+    /** Bao khi may con bat / tat. Lan dau chi ghi nhan trang thai hien tai. */
+    private void checkOnline(SharedPreferences prefs, String json) throws Exception {
+        boolean seeded = prefs.getBoolean(KEY_ONLINE_SEEDED, false);
+        Set<String> was = new HashSet<String>(prefs.getStringSet(KEY_ONLINE, new HashSet<String>()));
+        Set<String> now = new HashSet<String>();
+        long t = System.currentTimeMillis();
+        org.json.JSONArray devs = new org.json.JSONObject(json).optJSONArray("devices");
+        int n = 0;
+        if (devs != null) {
+            for (int i = 0; i < devs.length(); i++) {
+                org.json.JSONObject d = devs.getJSONObject(i);
+                String id = d.optString("id");
+                String name = d.optString("name", "Máy con");
+                boolean online = Devices.online(d, t);
+                if (online) now.add(id);
+                if (seeded && online && !was.contains(id)) {
+                    Notifier.info(this, 3000 + (n++ % 50), name, "Máy con vừa bật");
+                } else if (seeded && !online && was.contains(id)) {
+                    Notifier.info(this, 3000 + (n++ % 50), name, "Máy con vừa tắt");
+                }
+            }
+        }
+        prefs.edit().putStringSet(KEY_ONLINE, now).putBoolean(KEY_ONLINE_SEEDED, true).apply();
     }
 
     @Override

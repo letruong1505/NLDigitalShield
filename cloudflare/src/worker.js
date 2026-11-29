@@ -188,6 +188,7 @@ function pickSnapshot(sn) {
     })),
     game_quota: { limit_minutes: num(gq.limit_minutes), used_minutes: num(gq.used_minutes) },
     games: list(sn.games, 100, (g) => ({ name: str(g.name, 120), source: str(g.source, 20) })),
+    current_app: sn.current_app && sn.current_app.name ? { name: str(sn.current_app.name, 120) } : null,
   };
 }
 

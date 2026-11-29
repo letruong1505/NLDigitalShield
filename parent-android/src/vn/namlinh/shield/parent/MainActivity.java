@@ -570,6 +570,19 @@ public class MainActivity extends Activity {
         left.setOrientation(LinearLayout.VERTICAL);
         left.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         left.addView(title(name));
+        long lastSeen = d.optLong("last_seen", 0);
+        boolean online = Devices.online(d, System.currentTimeMillis());
+        TextView presence = new TextView(this);
+        presence.setTextSize(13);
+        presence.setTypeface(Typeface.DEFAULT_BOLD);
+        if (online) {
+            presence.setText("● Đang bật");
+            presence.setTextColor(GREEN);
+        } else {
+            presence.setText("● Đang tắt" + (lastSeen > 0 ? " · từ " + timeOf(lastSeen) : ""));
+            presence.setTextColor(Theme.muted(this));
+        }
+        left.addView(presence);
         if (st == null) {
             left.addView(muted("Chưa có dữ liệu. Máy con cần đang bật và kết nối."));
             top.addView(left);
@@ -579,6 +592,10 @@ public class MainActivity extends Activity {
         }
         String state = st.optString("state");
         left.addView(big(stateLabel(state), stateColor(state)));
+        String cur = Devices.currentApp(d);
+        if (online && !cur.isEmpty()) {
+            left.addView(line("Đang dùng: " + cur));
+        }
         top.addView(left);
         int used = st.optInt("used_minutes");
         int limit = st.optInt("limit_minutes");
@@ -656,6 +673,19 @@ public class MainActivity extends Activity {
             }
             content.addView(hcard);
         }
+    }
+
+    private TextView line(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(14);
+        t.setTextColor(Theme.text(this));
+        t.setPadding(0, dp(2), 0, dp(2));
+        return t;
+    }
+
+    private static String timeOf(long ms) {
+        return new java.text.SimpleDateFormat("HH:mm dd/MM", java.util.Locale.US).format(new java.util.Date(ms));
     }
 
     /** Hai o thong ke canh nhau, moi o hai dong. */
