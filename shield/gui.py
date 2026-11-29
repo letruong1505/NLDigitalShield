@@ -317,6 +317,9 @@ class App(ctk.CTk):
                     muted=True)
         ctk.CTkLabel(key_card, text=dev.get("uninstall_key", ""), font=ctk.CTkFont(size=22, weight="bold"),
                      text_color=ACCENT).pack(anchor="w", padx=12, pady=(0, 10))
+        self._label(key_card, "Khóa TOTP (dán vào app phụ huynh Android, ô 'Khóa bí mật'):", muted=True)
+        ctk.CTkLabel(key_card, text=dev.get("secret", ""), font=ctk.CTkFont(family="Courier", size=13),
+                     text_color=ACCENT, wraplength=640, justify="left").pack(anchor="w", padx=12, pady=(0, 12))
 
         self._label(scroll, "Thống kê hôm nay", size=16, bold=True)
         apps = AU.AppUsage(self.base).today(self._today())
