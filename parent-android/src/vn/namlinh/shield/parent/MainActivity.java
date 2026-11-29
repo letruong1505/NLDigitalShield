@@ -591,7 +591,11 @@ public class MainActivity extends Activity {
             return;
         }
         String state = st.optString("state");
-        left.addView(big(stateLabel(state), stateColor(state)));
+        if (online) {
+            left.addView(big(stateLabel(state), stateColor(state)));
+        } else {
+            left.addView(big("Máy đang tắt", Theme.muted(this)));
+        }
         String cur = Devices.currentApp(d);
         if (online && !cur.isEmpty()) {
             left.addView(line("Đang dùng: " + cur));
@@ -628,6 +632,9 @@ public class MainActivity extends Activity {
             }
         }));
         status.addView(actions);
+        if (!online) {
+            status.addView(muted("Số liệu bên dưới là lần cuối máy con kết nối. Lệnh sẽ áp dụng khi máy bật lại."));
+        }
         content.addView(status);
 
         // Bao ve: luoi 2 cot
@@ -658,7 +665,9 @@ public class MainActivity extends Activity {
             int shown = Math.min(gameCount, MAX_GAME_LINES);
             for (int j = 0; j < shown; j++) {
                 JSONObject g = games.getJSONObject(j);
-                gcard.addView(muted("• " + g.optString("name") + "  ·  " + Devices.sourceLabel(g.optString("source"))));
+                String src = g.optString("source");
+                String label = "installed".equals(src) ? "" : "  ·  " + Devices.sourceLabel(src);
+                gcard.addView(muted("• " + g.optString("name") + label));
             }
             if (gameCount > shown) gcard.addView(muted("… và " + (gameCount - shown) + " game khác"));
             content.addView(gcard);
