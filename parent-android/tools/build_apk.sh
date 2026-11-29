@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Build va ky APK app phu huynh. Dung trong CI (xem .github/workflows/build-android.yml).
+# Bien moi truong:
+#   ANDROID_JAR   duong dan android.jar (android-23)
+#   KEYSTORE      file .p12 de ky
+#   KS_PASS       mat khau keystore (mat khau key dung chung)
+#   KS_ALIAS      alias key (mac dinh namlinh-test)
+#   OUT_DIR       thu muc dau ra (mac dinh ./out)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ANDROID_JAR="${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
+KS_ALIAS="${KS_ALIAS:-namlinh-test}"
+OUT_DIR="${OUT_DIR:-out}"
+: "${KEYSTORE:?Thieu KEYSTORE}"
+: "${KS_PASS:?Thieu KS_PASS}"
+
+VERSION_NAME=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)
+rm -rf build "$OUT_DIR" && mkdir -p build/classes build/gen build/dex "$OUT_DIR"
+
+aapt package -f -M AndroidManifest.xml -S res -I "$ANDROID_JAR" -J build/gen -F build/res.apk
+javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -cp "$ANDROID_JAR" \
+  -d build/classes $(find src build/gen -name '*.java')
+dalvik-exchange --dex --output=build/dex/classes.dex build/classes
+cp build/res.apk build/unsigned.apk
+(cd build/dex && aapt add ../unsigned.apk classes.dex)
+zipalign -f -p 4 build/unsigned.apk build/aligned.apk
+
+OUT="$OUT_DIR/NamLinhShield-Phuhuynh-${VERSION_NAME}.apk"
+apksigner sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$KS_ALIAS" \
+  --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --out "$OUT" build/aligned.apk
+rm -f "$OUT.idsig"
+apksigner verify "$OUT"
+aapt dump badging "$OUT" | head -1
+echo "Built $OUT"
