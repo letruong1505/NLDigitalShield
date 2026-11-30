@@ -23,6 +23,7 @@ from . import snapshot as SN
 from .usage import UsageStore
 
 TICK_SECONDS = 5
+LOCK_PROCESSES = {"lockapp.exe", "logonui.exe"}
 LOCK_COOLDOWN = 30
 REMOTE_EVERY = 30
 POLICY_EVERY = 300
@@ -148,6 +149,10 @@ def _tracking_tick(data_dir, cfg, today, state):
     if cfg["track_apps"]:
         locked = W.is_locked()
         name = "" if locked else AU.foreground_process_name()
+        # Man hinh khoa cua Windows (LockApp, LogonUI) khong phai ung dung cua con: khong tinh gio.
+        if name.lower() in LOCK_PROCESSES:
+            locked = True
+            name = ""
         if not locked and name:
             AU.AppUsage(data_dir).add(today, name, TICK_SECONDS)
         SN.save_current(data_dir, name)
