@@ -19,6 +19,7 @@ from . import config as C
 from . import dnswatch as DW
 from . import gamequota as GQ
 from . import pairqr as P
+from . import recovery as RC
 from . import remote as R
 from . import settings as S
 from . import startup as SU
@@ -160,6 +161,12 @@ class App(ctk.CTk):
             cfg["child_user"] = self.e_child.get().strip()
             C.save(self.cfg_path, C.validate(cfg))
             self.cfg = cfg
+            recovery_code = RC.issue(self.base)
+            messagebox.showinfo(
+                "Mã khôi phục",
+                "Lưu mã này ở nơi an toàn (ví dụ giấy in hoặc ví mật khẩu).\n"
+                "Mã dùng để đặt lại mật khẩu phụ huynh khi quên. Mã chỉ hiện MỘT lần:\n\n"
+                + recovery_code)
         except PermissionError:
             self.msg.configure(text="Không ghi được thư mục dữ liệu. Chạy lại với quyền Administrator.")
             return
@@ -548,6 +555,128 @@ class App(ctk.CTk):
 
         ctk.CTkButton(box, text="Mở khóa", height=40, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                       command=unlock).pack(anchor="e", pady=12)
+        ctk.CTkButton(box, text="Quên mật khẩu?", height=32, fg_color="transparent", text_color=ACCENT,
+                      hover_color=CARD, command=self._open_reset).pack(anchor="e")
+
+    def _open_reset(self):
+        """Dat lai mat khau phu huynh: (1) nhap ma khoi phuc, hoac (2) cho phu huynh duyet tren dien thoai."""
+        top = ctk.CTkToplevel(self)
+        top.title("Đặt lại mật khẩu phụ huynh")
+        top.geometry("460x600")
+        top.transient(self)
+        top.grab_set()
+        box = ctk.CTkScrollableFrame(top, fg_color="transparent")
+        box.pack(fill="both", expand=True, padx=16, pady=16)
+        state = {"poll": None, "req": None}
+        msg = ctk.CTkLabel(box, text="", text_color=ERR, wraplength=400, justify="left")
+        msg.pack(anchor="w")
+
+        def close():
+            if state["poll"]:
+                top.after_cancel(state["poll"])
+            top.destroy()
+
+        top.protocol("WM_DELETE_WINDOW", close)
+
+        def finish(via, req_id=None):
+            """Form mat khau moi, dung sau khi da xac minh bang ma khoi phuc hoac duyet tren dien thoai."""
+            form = ctk.CTkFrame(box, fg_color="transparent")
+            form.pack(fill="x", pady=(14, 0))
+            self._label(form, "Mật khẩu phụ huynh mới", size=14, bold=True)
+            n1 = self._entry(form, "Mật khẩu mới", show="•")
+            n2 = self._entry(form, "Nhập lại", show="•")
+
+            def save():
+                try:
+                    S.check_new_password(n1.get(), n2.get())
+                except ValueError as ex:
+                    msg.configure(text=str(ex))
+                    return
+                if via == "phone":
+                    rc = self._remote_config()
+                    try:
+                        ok = R.Remote(rc["url"], rc["device_id"], rc["secret"]).reset_consume(req_id)
+                    except (R.RemoteError, TypeError, KeyError) as ex:
+                        msg.configure(text=f"Không xác nhận được với relay: {ex}")
+                        return
+                    if not ok:
+                        msg.configure(text="Yêu cầu đã hết hạn. Hãy gửi lại.")
+                        return
+                self.cfg["password"] = C.hash_password(n1.get())
+                try:
+                    C.save(self.cfg_path, self.cfg)
+                except PermissionError:
+                    msg.configure(text="Không ghi được thư mục dữ liệu. Chạy lại với quyền Administrator.")
+                    return
+                new_code = RC.issue(self.base) if via == "code" else None
+                close()
+                if new_code:
+                    messagebox.showinfo("Mã khôi phục mới",
+                                        "Mã khôi phục cũ đã hết hiệu lực. Lưu mã mới (chỉ hiện một lần):\n\n"
+                                        + new_code)
+                self.unlocked = True
+                self.show_home(select_parent=True)
+
+            ctk.CTkButton(form, text="Lưu mật khẩu mới", height=40, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                          command=save).pack(anchor="e", pady=10)
+
+        # Cach 1: ma khoi phuc
+        self._label(box, "Cách 1: nhập mã khôi phục 16 ký tự đã lưu khi cài đặt.", muted=True)
+        code_entry = self._entry(box, "Mã khôi phục")
+
+        def use_code():
+            if RC.check(self.base, code_entry.get()):
+                msg.configure(text="")
+                finish("code")
+            else:
+                msg.configure(text="Mã khôi phục không đúng.")
+
+        ctk.CTkButton(box, text="Dùng mã khôi phục", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      command=use_code).pack(anchor="e", pady=(0, 12))
+
+        # Cach 2: phu huynh duyet tren dien thoai
+        self._label(box, "Cách 2: gửi yêu cầu tới điện thoại phụ huynh. Mở app và bấm Duyệt (hết hạn sau 10 phút).",
+                    muted=True)
+        status = ctk.CTkLabel(box, text="", text_color=MUTED, wraplength=400, justify="left")
+        status.pack(anchor="w")
+
+        def poll():
+            rc = self._remote_config()
+            try:
+                st = R.Remote(rc["url"], rc["device_id"], rc["secret"]).reset_status(state["req"])
+            except (R.RemoteError, TypeError, KeyError):
+                state["poll"] = top.after(5000, poll)
+                return
+            if st == "approved":
+                status.configure(text="Phụ huynh đã duyệt.", text_color=OK)
+                finish("phone", state["req"])
+                return
+            if st in ("denied", "expired", "unknown"):
+                labels = {"denied": "Phụ huynh đã từ chối.", "expired": "Yêu cầu đã hết hạn.",
+                          "unknown": "Không tìm thấy yêu cầu."}
+                status.configure(text=labels[st], text_color=ERR)
+                return
+            state["poll"] = top.after(5000, poll)
+
+        def send_request():
+            rc = self._remote_config()
+            if not rc:
+                msg.configure(text="Máy này chưa ghép với relay, không gửi được yêu cầu.")
+                return
+            try:
+                state["req"] = R.Remote(rc["url"], rc["device_id"], rc["secret"]).reset_request()["id"]
+            except (R.RemoteError, KeyError) as ex:
+                msg.configure(text=f"Không gửi được yêu cầu: {ex}")
+                return
+            msg.configure(text="")
+            status.configure(text="Đã gửi yêu cầu. Đang chờ phụ huynh duyệt...", text_color=MUTED)
+            if state["poll"]:
+                top.after_cancel(state["poll"])
+            state["poll"] = top.after(5000, poll)
+
+        ctk.CTkButton(box, text="Gửi yêu cầu tới điện thoại", height=36, fg_color="transparent",
+                      border_width=1, border_color=ACCENT, text_color=ACCENT,
+                      command=send_request).pack(anchor="e", pady=(6, 0))
 
 
 def launch(base: str) -> None:

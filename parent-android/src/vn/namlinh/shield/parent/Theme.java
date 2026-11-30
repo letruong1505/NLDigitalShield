@@ -8,11 +8,11 @@ import android.util.TypedValue;
 
 /** Mau va hinh dang theo he thong sang/toi. Cung bang mau voi giao dien moi cua app phu huynh. */
 public final class Theme {
-    public static final int PRIMARY = 0xFF4338CA;
-    public static final int PRIMARY_SOFT = 0xFFEEF2FF;
+    public static final int PRIMARY = 0xFF2563EB;
+    public static final int PRIMARY_SOFT = 0xFFEFF6FF;
     /** Giu ten cu de cac lop khac van dung duoc. */
     public static final int PURPLE = PRIMARY;
-    public static final int PURPLE_DARK = 0xFF3730A3;
+    public static final int PURPLE_DARK = 0xFF1D4ED8;
     public static final int DANGER = 0xFFE11D48;
     public static final int DANGER_DARK = 0xFFBE123C;
     public static final int DANGER_SOFT = 0xFFFFF1F2;

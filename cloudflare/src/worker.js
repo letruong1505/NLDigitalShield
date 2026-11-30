@@ -215,6 +215,12 @@ async function isParent(req, env) {
   return Boolean(rec);
 }
 
+const RESET_TTL_MS = 10 * 60 * 1000;
+
+function randomHex(n) {
+  return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 function newPairCode() {
   const n = crypto.getRandomValues(new Uint32Array(1))[0] % 100000000;
   return String(n).padStart(8, "0");
@@ -452,6 +458,80 @@ export default {
         dev.requests = dev.requests.slice(-20);
         await putDevice(env, auth.id, dev);
         return json({ ok: true, pending: dev.requests.length });
+      }
+
+      // May con xin dat lai mat khau phu huynh: tao yeu cau cho phu huynh duyet tren dien thoai.
+      // Chi giu mot yeu cau dang cho cho moi may.
+      if (m === "POST" && p === "/api/device/reset-request") {
+        const auth = await authDevice(req, env);
+        if (!auth) return json({ error: "unauthorized" }, 401);
+        const cur = await env.NLS_KV.get("reset:" + auth.id, "json");
+        const now = Date.now();
+        if (cur && cur.status === "pending" && now < cur.expires) {
+          return json({ id: cur.id, expires_in: Math.ceil((cur.expires - now) / 1000) });
+        }
+        const id = randomHex(16);
+        await env.NLS_KV.put("reset:" + auth.id, JSON.stringify({
+          id, status: "pending", created: now, expires: now + RESET_TTL_MS,
+        }));
+        return json({ id, expires_in: RESET_TTL_MS / 1000 });
+      }
+
+      // May con hoi trang thai yeu cau: pending, approved, denied, expired hoac unknown.
+      if (m === "GET" && p === "/api/device/reset-status") {
+        const auth = await authDevice(req, env);
+        if (!auth) return json({ error: "unauthorized" }, 401);
+        const id = new URL(req.url).searchParams.get("id") || "";
+        const rec = await env.NLS_KV.get("reset:" + auth.id, "json");
+        if (!rec || rec.id !== id) return json({ status: "unknown" });
+        if (rec.status === "pending" && Date.now() >= rec.expires) return json({ status: "expired" });
+        return json({ status: rec.status });
+      }
+
+      // May con dung yeu cau da duyet mot lan (chong dung lai).
+      if (m === "POST" && p === "/api/device/reset-consume") {
+        const auth = await authDevice(req, env);
+        if (!auth) return json({ error: "unauthorized" }, 401);
+        const b = await readJson(req);
+        const rec = await env.NLS_KV.get("reset:" + auth.id, "json");
+        if (!rec || rec.id !== String((b && b.id) || "") || rec.status !== "approved") {
+          return json({ ok: false }, 409);
+        }
+        await env.NLS_KV.delete("reset:" + auth.id);
+        return json({ ok: true });
+      }
+
+      // Phu huynh xem cac yeu cau dat lai mat khau dang cho.
+      if (m === "GET" && p === "/api/parent/reset-requests") {
+        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const now = Date.now();
+        const requests = [];
+        for (const id of await getDeviceIds(env)) {
+          const rec = await env.NLS_KV.get("reset:" + id, "json");
+          if (!rec || rec.status !== "pending" || now >= rec.expires) continue;
+          const dev = await getDevice(env, id);
+          requests.push({
+            device_id: id,
+            device_name: dev ? dev.name : id,
+            id: rec.id,
+            expires_in: Math.ceil((rec.expires - now) / 1000),
+          });
+        }
+        return json({ requests });
+      }
+
+      // Phu huynh duyet hoac tu choi yeu cau dat lai mat khau.
+      if (m === "POST" && p === "/api/parent/reset-decide") {
+        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const b = await readJson(req);
+        if (!b || !DEVICE_ID_RE.test(b.device_id)) return json({ error: "bad request" }, 400);
+        const rec = await env.NLS_KV.get("reset:" + b.device_id, "json");
+        if (!rec || rec.id !== String(b.id || "") || rec.status !== "pending" || Date.now() >= rec.expires) {
+          return json({ error: "yeu cau khong con hieu luc" }, 409);
+        }
+        rec.status = b.approve === true ? "approved" : "denied";
+        await env.NLS_KV.put("reset:" + b.device_id, JSON.stringify(rec));
+        return json({ ok: true, status: rec.status });
       }
 
       // Phu huynh xem danh sach may.

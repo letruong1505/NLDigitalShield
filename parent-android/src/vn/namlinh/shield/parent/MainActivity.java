@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     private static final String KEY_TOKEN = "parent_token";
     private static final String KEY_UNINSTALL = "uninstall_key";
     private static final String KEY_PAIRED_DEVICE = "paired_device_id";
+    private static final String KEY_LAST_RESET = "last_reset_request_id";
     /** Relay mac dinh, phu huynh khong can nhap. */
     static final String DEFAULT_RELAY = "https://namlinh-shield-relay.namlinh.workers.dev";
     private static final int MAX_GAME_LINES = 30;
@@ -678,6 +679,7 @@ public class MainActivity extends Activity {
                 try {
                     json = RelayClient.get(relay, token, "/api/parent/devices");
                     syncTotpToRelay(relay, token, json);
+                    checkResetRequests(relay, token);
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         @Override
@@ -725,6 +727,84 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
             // Mang loi: thu lai o lan tai sau.
         }
+    }
+
+    /** May con xin dat lai mat khau phu huynh: hoi dien thoai mot yeu cau moi chua duoc xu ly. */
+    private void checkResetRequests(final String relay, final String token) {
+        try {
+            String resp = RelayClient.get(relay, token, "/api/parent/reset-requests");
+            JSONArray arr = new JSONObject(resp).optJSONArray("requests");
+            if (arr == null || arr.length() == 0) return;
+            final JSONObject req = arr.getJSONObject(0);
+            final String reqId = req.optString("id");
+            if (reqId.isEmpty() || reqId.equals(prefs().getString(KEY_LAST_RESET, ""))) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    showResetDialog(relay, token, req);
+                }
+            });
+        } catch (Exception ignored) {
+            // Mang loi: se hoi lai o lan tai sau.
+        }
+    }
+
+    private void showResetDialog(final String relay, final String token, final JSONObject req) {
+        final String reqId = req.optString("id");
+        final String deviceId = req.optString("device_id");
+        String name = req.optString("device_name", "máy con");
+        new AlertDialog.Builder(this)
+                .setTitle("Đặt lại mật khẩu phụ huynh")
+                .setMessage("\"" + name + "\" đang xin đặt lại mật khẩu phụ huynh trên máy đó.\n\n"
+                        + "Chỉ duyệt nếu chính bạn đang yêu cầu. Yêu cầu hết hạn sau 10 phút.")
+                .setPositiveButton("Duyệt", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        decideReset(relay, token, deviceId, reqId, true);
+                    }
+                })
+                .setNegativeButton("Từ chối", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        decideReset(relay, token, deviceId, reqId, false);
+                    }
+                })
+                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override
+                    public void onCancel(DialogInterface d) {
+                        prefs().edit().putString(KEY_LAST_RESET, reqId).apply();
+                    }
+                })
+                .show();
+    }
+
+    private void decideReset(final String relay, final String token, final String deviceId,
+                             final String reqId, final boolean approve) {
+        prefs().edit().putString(KEY_LAST_RESET, reqId).apply();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String msg;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("device_id", deviceId);
+                    body.put("id", reqId);
+                    body.put("approve", approve);
+                    RelayClient.post(relay, token, "/api/parent/reset-decide", body.toString());
+                    msg = approve ? "Đã duyệt. Máy con sẽ cho đặt mật khẩu mới."
+                            : "Đã từ chối yêu cầu.";
+                } catch (Exception e) {
+                    msg = "Không gửi được quyết định: " + e.getMessage();
+                }
+                final String text = msg;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }).start();
     }
 
     private void renderCurrent() {

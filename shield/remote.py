@@ -74,6 +74,27 @@ class Remote:
         """Xin ma ghep 8 so de app phu huynh quet QR (dung 1 lan, het han sau 10 phut)."""
         return _request(self.base_url + "/api/device/pair-code", {}, self._headers())
 
+    # ---- Dat lai mat khau phu huynh: phu huynh duyet tren dien thoai ----
+
+    def reset_request(self) -> dict:
+        """Tao (hoac lay lai) yeu cau dang cho. Tra ve {id, expires_in}."""
+        resp = _request(self.base_url + "/api/device/reset-request", {}, self._headers())
+        return {"id": str(resp.get("id", "")), "expires_in": int(resp.get("expires_in", 0))}
+
+    def reset_status(self, request_id: str) -> str:
+        resp = _request(self.base_url + "/api/device/reset-status?id=" + request_id, None, self._headers(),
+                        method="GET")
+        return str(resp.get("status", "unknown"))
+
+    def reset_consume(self, request_id: str) -> bool:
+        try:
+            resp = _request(self.base_url + "/api/device/reset-consume", {"id": request_id}, self._headers())
+        except RemoteError as e:
+            if e.status == 409:
+                return False
+            raise
+        return bool(resp.get("ok"))
+
     # ---- Khoa TOTP nam tren relay: may con chi hoi, khong bao gio nhan khoa ----
 
     def totp_status(self) -> bool:

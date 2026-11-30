@@ -7,7 +7,7 @@ from . import hostsfile
 from . import platform_win as W
 from . import policy
 
-PROTECTED_FILES = ["config.json", "remote.json", "telegram.json", "device.json", "extra_blocklist.txt"]
+PROTECTED_FILES = ["config.json", "remote.json", "telegram.json", "device.json", "recovery.json", "extra_blocklist.txt"]
 
 
 def secure_data_dir(base: str) -> None:

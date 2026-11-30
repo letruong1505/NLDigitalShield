@@ -278,3 +278,55 @@ test("dong bo khoa cu tu app: chi phu huynh moi gui duoc", async () => {
   const st = await call(env, "GET", "/api/device/totp-status", { device: DEV, secret: SECRET });
   assert.equal(st.data.has_totp, true);
 });
+
+test("dat lai mat khau: yeu cau, phu huynh duyet, may nhan va dung mot lan", async () => {
+  const env = await setup();
+  const req = await call(env, "POST", "/api/device/reset-request", { device: DEV, secret: SECRET });
+  assert.equal(req.status, 200);
+  const id = req.data.id;
+  // Mot yeu cau dang cho thi tra ve cung ma.
+  const again = await call(env, "POST", "/api/device/reset-request", { device: DEV, secret: SECRET });
+  assert.equal(again.data.id, id);
+
+  let list = await call(env, "GET", "/api/parent/reset-requests", { token: PARENT });
+  assert.equal(list.data.requests.length, 1);
+  assert.equal(list.data.requests[0].device_name, "May Nam");
+
+  let st = await call(env, "GET", "/api/device/reset-status?id=" + id, { device: DEV, secret: SECRET });
+  assert.equal(st.data.status, "pending");
+
+  // Consume truoc khi duoc duyet: tu choi.
+  let c = await call(env, "POST", "/api/device/reset-consume", { device: DEV, secret: SECRET, body: { id } });
+  assert.equal(c.status, 409);
+
+  const d = await call(env, "POST", "/api/parent/reset-decide", { token: PARENT, body: { device_id: DEV, id, approve: true } });
+  assert.equal(d.data.status, "approved");
+  st = await call(env, "GET", "/api/device/reset-status?id=" + id, { device: DEV, secret: SECRET });
+  assert.equal(st.data.status, "approved");
+
+  c = await call(env, "POST", "/api/device/reset-consume", { device: DEV, secret: SECRET, body: { id } });
+  assert.equal(c.status, 200);
+  c = await call(env, "POST", "/api/device/reset-consume", { device: DEV, secret: SECRET, body: { id } });
+  assert.equal(c.status, 409, "khong dung lai duoc");
+});
+
+test("dat lai mat khau: tu choi va id sai", async () => {
+  const env = await setup();
+  const req = await call(env, "POST", "/api/device/reset-request", { device: DEV, secret: SECRET });
+  const id = req.data.id;
+  const bad = await call(env, "POST", "/api/parent/reset-decide", { token: PARENT, body: { device_id: DEV, id: "x", approve: true } });
+  assert.equal(bad.status, 409);
+  const deny = await call(env, "POST", "/api/parent/reset-decide", { token: PARENT, body: { device_id: DEV, id, approve: false } });
+  assert.equal(deny.data.status, "denied");
+  const st = await call(env, "GET", "/api/device/reset-status?id=" + id, { device: DEV, secret: SECRET });
+  assert.equal(st.data.status, "denied");
+  const unknown = await call(env, "GET", "/api/device/reset-status?id=abc", { device: DEV, secret: SECRET });
+  assert.equal(unknown.data.status, "unknown");
+});
+
+test("dat lai mat khau: can dung quyen", async () => {
+  const env = await setup();
+  assert.equal((await call(env, "POST", "/api/device/reset-request", { device: DEV, secret: "sai" })).status, 401);
+  assert.equal((await call(env, "GET", "/api/parent/reset-requests", { token: "sai" })).status, 401);
+  assert.equal((await call(env, "POST", "/api/parent/reset-decide", { token: "sai", body: {} })).status, 401);
+});
