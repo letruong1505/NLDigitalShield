@@ -28,6 +28,12 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
 
+      - name: Tang versionCode theo so lan build (de dien thoai nhan ban moi)
+        working-directory: parent-android
+        run: |
+          sed -i "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$((100 + GITHUB_RUN_NUMBER))\"/" AndroidManifest.xml
+          grep -n "versionCode" AndroidManifest.xml
+
       - name: Build and sign APK
         working-directory: parent-android
         env:
@@ -41,3 +47,25 @@ jobs:
         with:
           name: NamLinhShield-Phuhuynh-${{ github.sha }}
           path: parent-android/out/*.apk
+
+      - name: Dang len R2 (chi khi push len main va co secret)
+        if: github.event_name == 'push'
+        working-directory: parent-android
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "Chua co secret CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID, bo qua buoc dang"; exit 0
+          fi
+          export CLOUDFLARE_API_TOKEN="$CF_TOKEN" CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"
+          APK=$(ls out/*.apk | head -1)
+          NAME=$(basename "$APK")
+          VC=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' AndroidManifest.xml | head -1)
+          VN=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -1)
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          PUB="https://pub-ccfe83f2b7834443814836e1985185b3.r2.dev/digitalshield-android"
+          printf '{"versionCode":%s,"versionName":"%s","apk":"%s/%s","sha256":"%s"}' "$VC" "$VN" "$PUB" "$NAME" "$SHA" > latest.json
+          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-android/$NAME" --file "$APK" --remote
+          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-android/latest.json" --file latest.json --remote --content-type application/json
+          echo "Da dang ban $VN ($VC) len R2"
