@@ -1,4 +1,4 @@
-# Nam Linh Digital Shield - v1.0 (Windows, cục bộ)
+# Nam Linh Digital - v1.0 (Windows, cục bộ)
 
 Phiên bản hiện tại: 1.3.0. Hướng dẫn thử nghiệm chi tiết: xem `TESTING.md`.
 

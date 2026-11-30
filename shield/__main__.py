@@ -45,7 +45,7 @@ def _uninstall_prompt() -> int:
     root.withdraw()
     try:
         code = simpledialog.askstring(
-            "Gỡ cài đặt Nam Linh Digital Shield",
+            "Gỡ cài đặt Nam Linh Digital",
             "Nhập mã 6 số hiện trên app phụ huynh:", parent=root)
         if code is None:
             return 1

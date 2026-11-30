@@ -56,7 +56,7 @@ public final class Notifier {
     public static Notification watching(Context ctx) throws Exception {
         return builder(ctx, CH_WATCH)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Nam Linh Shield dang theo doi")
+                .setContentTitle("Nam Linh Digital dang theo doi")
                 .setContentText("Se bao khi con xin them gio")
                 .setContentIntent(openApp(ctx))
                 .setOngoing(true)

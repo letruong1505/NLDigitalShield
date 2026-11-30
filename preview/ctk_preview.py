@@ -1,4 +1,4 @@
-"""Ban thu giao dien Nam Linh Digital Shield bang CustomTkinter (theo he thong sang/toi).
+"""Ban thu giao dien Nam Linh Digital bang CustomTkinter (theo he thong sang/toi).
 
 Chay: python preview/ctk_preview.py   (du lieu la gia, chua noi voi dich vu)
 """
@@ -37,7 +37,7 @@ class ParentHome(ctk.CTkFrame):
         super().__init__(master, fg_color=BG)
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=28, pady=(24, 8))
-        ctk.CTkLabel(head, text="Nam Linh Digital Shield", font=ctk.CTkFont(size=22, weight="bold")).pack(side="left")
+        ctk.CTkLabel(head, text="Nam Linh Digital", font=ctk.CTkFont(size=22, weight="bold")).pack(side="left")
         ctk.CTkButton(head, text="Xem màn hình con", width=150, fg_color="transparent",
                       border_width=1, border_color=ACCENT, text_color=ACCENT,
                       hover_color=("#EDE9FE", "#312E81"), command=on_child).pack(side="right")
@@ -103,7 +103,7 @@ class ChildScreen(ctk.CTkFrame):
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("Nam Linh Digital Shield")
+        self.title("Nam Linh Digital")
         self.geometry("960x640")
         self.minsize(820, 560)
         self.show("parent")

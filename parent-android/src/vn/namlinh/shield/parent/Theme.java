@@ -6,12 +6,20 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 
-/** Mau va hinh dang theo he thong sang/toi. Cung bang mau voi ban Windows (tim Nam Linh). */
+/** Mau va hinh dang theo he thong sang/toi. Cung bang mau voi giao dien moi cua app phu huynh. */
 public final class Theme {
-    public static final int PURPLE = 0xFF7C3AED;
-    public static final int PURPLE_DARK = 0xFF6D28D9;
-    public static final int DANGER = 0xFFDC2626;
+    public static final int PRIMARY = 0xFF4338CA;
+    public static final int PRIMARY_SOFT = 0xFFEEF2FF;
+    /** Giu ten cu de cac lop khac van dung duoc. */
+    public static final int PURPLE = PRIMARY;
+    public static final int PURPLE_DARK = 0xFF3730A3;
+    public static final int DANGER = 0xFFE11D48;
+    public static final int DANGER_DARK = 0xFFBE123C;
+    public static final int DANGER_SOFT = 0xFFFFF1F2;
     public static final int OK = 0xFF059669;
+    public static final int OK_SOFT = 0xFFECFDF5;
+    public static final int AMBER = 0xFFD97706;
+    public static final int AMBER_SOFT = 0xFFFFFBEB;
 
     private Theme() {}
 
@@ -20,10 +28,12 @@ public final class Theme {
         return mode == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    public static int bg(Context c) { return isNight(c) ? 0xFF111827 : 0xFFF5F3FF; }
-    public static int card(Context c) { return isNight(c) ? 0xFF1F2937 : 0xFFFFFFFF; }
-    public static int text(Context c) { return isNight(c) ? 0xFFF9FAFB : 0xFF111827; }
-    public static int muted(Context c) { return isNight(c) ? 0xFF9CA3AF : 0xFF6B7280; }
+    public static int bg(Context c) { return isNight(c) ? 0xFF0B1220 : 0xFFEEF2F7; }
+    public static int card(Context c) { return isNight(c) ? 0xFF111A2E : 0xFFFFFFFF; }
+    public static int surface(Context c) { return isNight(c) ? 0xFF18243D : 0xFFF8FAFC; }
+    public static int line(Context c) { return isNight(c) ? 0xFF1E2B45 : 0xFFE2E8F0; }
+    public static int text(Context c) { return isNight(c) ? 0xFFF1F5F9 : 0xFF0F172A; }
+    public static int muted(Context c) { return isNight(c) ? 0xFF94A3B8 : 0xFF64748B; }
 
     public static int dp(Context c, int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());

@@ -67,7 +67,7 @@ class App(ctk.CTk):
         self.cfg = C.load(self.cfg_path)
         self.unlocked = False
 
-        self.title("Nam Linh Digital Shield")
+        self.title("Nam Linh Digital")
         self.geometry("900x680")
         self.minsize(760, 560)
         self.body = ctk.CTkFrame(self, fg_color="transparent")
@@ -124,7 +124,7 @@ class App(ctk.CTk):
         self._clear()
         scroll = ctk.CTkScrollableFrame(self.body, fg_color="transparent")
         scroll.pack(fill="both", expand=True)
-        self._label(scroll, "Thiết lập Nam Linh Digital Shield", size=22, bold=True)
+        self._label(scroll, "Thiết lập Nam Linh Digital", size=22, bold=True)
         self._label(scroll, "Chỉ cần làm một lần. Lần đầu nên chạy với quyền Administrator "
                             "(chuột phải > Run as administrator).", muted=True)
 
@@ -349,7 +349,7 @@ class App(ctk.CTk):
         qr_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
         qr_card.pack(fill="x", pady=(0, 12))
         self._label(qr_card, "Ghép điện thoại bằng QR", size=14, bold=True)
-        self._label(qr_card, "Trên điện thoại, mở Nam Linh Shield, bấm Quét QR rồi đưa camera vào mã này. "
+        self._label(qr_card, "Trên điện thoại, mở Nam Linh Digital, bấm Quét QR rồi đưa camera vào mã này. "
                              "Không cần nhập gì thêm.", muted=True)
         qr_img = ctk.CTkLabel(qr_card, text="")
         qr_img.pack(padx=12, pady=6)

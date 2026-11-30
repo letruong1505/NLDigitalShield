@@ -1,4 +1,4 @@
-// Nam Linh Digital Shield - relay tren Cloudflare Worker (v1.1)
+// Nam Linh Digital - relay tren Cloudflare Worker (v1.1)
 // May con hoi dinh ky (sync), phu huynh duyet/cong gio qua trang web. Khong luu lich su web hay anh.
 //
 // Bien moi truong (secret):  PARENT_TOKEN   - mat khau de phu huynh dang nhap trang web va ghep may
@@ -6,7 +6,7 @@
 
 const PAGE = `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nam Linh Shield - Phu huynh</title>
+<title>Nam Linh Digital - Phu huynh</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--muted:#66707f;--accent:#2563eb;--bad:#b91c1c;--track:#e5e7eb}
 @media (prefers-color-scheme: dark){:root{--bg:#0f1218;--card:#181d27;--fg:#e8ebf1;--muted:#9aa3b2;--accent:#60a5fa;--track:#2a3142}}
@@ -23,7 +23,7 @@ button.danger{background:var(--bad)}
 .bar>div{height:100%;background:var(--accent)}
 #msg{min-height:22px;color:var(--muted)}
 </style></head><body><main>
-<h1>Nam Linh Digital Shield</h1>
+<h1>Nam Linh Digital</h1>
 <div class="row"><button id="refresh">Làm mới</button><button class="ghost" id="logout">Xóa token trên máy này</button></div>
 <p id="msg"></p>
 <div id="list"></div>

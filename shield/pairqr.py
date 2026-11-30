@@ -22,7 +22,7 @@ def parse_payload(text: str) -> dict:
     except (TypeError, ValueError) as e:
         raise ValueError("Mã QR không đúng định dạng") from e
     if not isinstance(data, dict) or data.get("v") != PAYLOAD_VERSION:
-        raise ValueError("Mã QR không phải của Nam Linh Shield")
+        raise ValueError("Mã QR không phải của Nam Linh Digital")
     for k in PAYLOAD_KEYS:
         if not isinstance(data.get(k), str) or not data[k]:
             raise ValueError("Mã QR thiếu thông tin")

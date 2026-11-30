@@ -1,19 +1,27 @@
 package vn.namlinh.shield.parent;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -22,7 +30,11 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** App phu huynh: tong quan may con, lenh nhanh (cong gio, khoa), thong bao, ma go cai dat, ket noi. */
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/** App phu huynh: 4 tab (Tong quan, Bao ve, Thong bao, Cai dat). Logic gui lenh va ghep may giu nguyen. */
 public class MainActivity extends Activity {
     private static final String PREFS = "nls_parent";
     private static final String KEY_SECRET = "secret";
@@ -32,32 +44,59 @@ public class MainActivity extends Activity {
     /** Relay mac dinh, phu huynh khong can nhap. */
     static final String DEFAULT_RELAY = "https://namlinh-shield-relay.namlinh.workers.dev";
     private static final int MAX_GAME_LINES = 30;
+    private static final int MAX_HOSTS = 8;
+    private static final int MAX_APPS = 5;
     private static final int REQ_QR = 7;
     private static final long REFRESH_GAP_MS = 60000L;
+    /** Ma khan cap doi moi 5 phut. */
+    private static final int EMERGENCY_WINDOW = 300;
 
-    private static final int GREEN = 0xFF059669;
-    private static final int RED = 0xFFDC2626;
-    private static final int AMBER = 0xFFD97706;
+    private static final int TAB_OVERVIEW = 0;
+    private static final int TAB_PROTECT = 1;
+    private static final int TAB_NOTICE = 2;
+    private static final int TAB_SETTINGS = 3;
+    private static final String[] TAB_NAMES = {"Tổng quan", "Bảo vệ", "Thông báo", "Cài đặt"};
 
-    private LinearLayout content;
-    private LinearLayout connectionBox;
-    private TextView devicesMsg;
+    private interface Action {
+        void run();
+    }
+
+    private LinearLayout pageBox;
+    private ScrollView scroll;
+    private TextView headerSub;
+    private final TextView[] tabViews = new TextView[4];
+    private final View[] tabBars = new View[4];
+    private int tab = TAB_OVERVIEW;
+    private String lastJson = null;
+    private long lastLoad = 0;
+    private final Handler handler = new Handler();
+
+    // Chi co khi dang o tab Cai dat
     private TextView codeView;
     private TextView countdownView;
     private TextView uninstallKeyView;
+    private LinearLayout connectionBox;
     private EditText secretInput;
     private EditText uninstallKeyInput;
     private EditText relayInput;
     private EditText tokenInput;
-    private long lastLoad = 0;
-    private final Handler handler = new Handler();
+
+    // Tờ khóa khẩn cấp
+    private Dialog emDialog;
+    private TextView emCode;
+    private TextView emCountdown;
+    private LinearLayout emTrack;
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             refreshCode();
+            updateEmergency();
             handler.postDelayed(this, 500);
         }
     };
+
+    // ---- Tien ich giao dien ----
 
     private SharedPreferences prefs() {
         return getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -67,6 +106,27 @@ public class MainActivity extends Activity {
         return Theme.dp(this, v);
     }
 
+    private View.OnClickListener on(final Action a) {
+        return new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                a.run();
+            }
+        };
+    }
+
+    private LinearLayout vbox() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout hbox() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        return l;
+    }
+
     private LinearLayout.LayoutParams matchWrap(int top) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -74,107 +134,159 @@ public class MainActivity extends Activity {
         return lp;
     }
 
+    private LinearLayout.LayoutParams weighted(float w) {
+        return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, w);
+    }
+
+    /** The trang trang, bo goc, khong vien: khoi co ban cua moi nhom. */
     private LinearLayout card(int top) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Theme.rounded(Theme.card(this), 18, this));
+        LinearLayout c = vbox();
+        c.setBackground(Theme.rounded(Theme.card(this), 20, this));
         c.setPadding(dp(18), dp(16), dp(18), dp(16));
+        c.setElevation(dp(1));
         c.setLayoutParams(matchWrap(top));
         return c;
     }
 
-    private TextView sectionLabel(String text) {
+    private LinearLayout emptyCard(String msg, int top) {
+        LinearLayout c = card(top);
+        c.addView(muted(msg));
+        return c;
+    }
+
+    private TextView text(String s, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
-        t.setText(text.toUpperCase());
-        t.setTextSize(12);
-        t.setLetterSpacing(0.06f);
-        t.setTextColor(Theme.muted(this));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(4), dp(18), 0, dp(8));
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
 
-    private TextView title(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(17);
-        t.setTextColor(Theme.text(this));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        return t;
+    private TextView title(String s) {
+        return text(s, 16, Theme.text(this), true);
     }
 
-    private TextView muted(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(13);
-        t.setTextColor(Theme.muted(this));
+    private TextView muted(String s) {
+        TextView t = text(s, 13, Theme.muted(this), false);
         t.setPadding(0, dp(2), 0, dp(2));
         return t;
     }
 
-    private TextView big(String text, int color) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(22);
-        t.setTextColor(color);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+    /** Nhan nho viet hoa phia tren moi nhom. */
+    private TextView sectionLabel(String s) {
+        TextView t = text(s.toUpperCase(Locale.ROOT), 12, Theme.muted(this), true);
+        t.setLetterSpacing(0.06f);
+        t.setPadding(dp(4), dp(18), 0, dp(8));
         return t;
     }
 
-    /** Chip nho: nen mo, chu mau. */
-    private TextView chip(String text, int color) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(12);
-        t.setTextColor(color);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(10), dp(4), dp(10), dp(4));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor((color & 0x00FFFFFF) | 0x22000000);
-        g.setCornerRadius(dp(20));
-        t.setBackground(g);
+    /** Nhan nho, khong co khoang cach tren. */
+    private TextView miniLabel(String s) {
+        TextView t = text(s.toUpperCase(Locale.ROOT), 11, Theme.muted(this), true);
+        t.setLetterSpacing(0.06f);
         return t;
     }
 
-    private EditText addField(LinearLayout parent, String label, String hint, String value, boolean password) {
-        TextView l = muted(label);
-        l.setPadding(0, dp(10), 0, dp(4));
-        parent.addView(l);
-        EditText e = new EditText(this);
-        e.setHint(hint);
-        e.setSingleLine(true);
-        e.setTextColor(Theme.text(this));
-        e.setHintTextColor(Theme.muted(this));
-        e.setPadding(dp(12), dp(10), dp(12), dp(10));
-        e.setBackground(Theme.outlined(Theme.muted(this), 10, this));
-        e.setInputType(password
-                ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
-                : InputType.TYPE_CLASS_TEXT);
-        e.setText(value);
-        parent.addView(e);
-        return e;
+    /** Nhan trang thai dang vien tron. */
+    private TextView pill(String s, int fg, int bg) {
+        TextView t = text(s, 12, fg, true);
+        t.setPadding(dp(10), dp(5), dp(10), dp(5));
+        t.setBackground(Theme.rounded(bg, 999, this));
+        return t;
     }
 
-    private Button button(String text, int fill, int textColor, boolean outlined, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(14);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(textColor);
-        b.setBackground(outlined ? Theme.outlined(fill, 14, this) : Theme.rounded(fill, 14, this));
+    private int softOf(int color) {
+        return (color & 0x00FFFFFF) | 0x1F000000;
+    }
+
+    /** Nut chinh (fill) hoac nut vien (outlined). */
+    private TextView actionButton(String s, int color, int textColor, boolean outlined, View.OnClickListener l) {
+        TextView b = text(s, 15, textColor, true);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(50));
+        b.setBackground(outlined ? Theme.outlined(color, 16, this) : Theme.rounded(color, 16, this));
         b.setOnClickListener(l);
-        b.setLayoutParams(matchWrap(0));
         return b;
     }
 
-    private Button tileButton(String text, int color, View.OnClickListener l) {
-        Button b = button(text, color, 0xFFFFFFFF, false, l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        lp.setMargins(dp(4), dp(12), dp(4), 0);
-        b.setLayoutParams(lp);
-        return b;
+    /** Hai phan tu canh nhau, cach nhau 10dp. */
+    private LinearLayout pair(View a, View b, int top) {
+        LinearLayout r = hbox();
+        r.setLayoutParams(matchWrap(top));
+        LinearLayout.LayoutParams la = weighted(1f);
+        la.setMargins(0, 0, dp(5), 0);
+        LinearLayout.LayoutParams lb = weighted(1f);
+        lb.setMargins(dp(5), 0, 0, 0);
+        a.setLayoutParams(la);
+        b.setLayoutParams(lb);
+        r.addView(a);
+        r.addView(b);
+        return r;
     }
+
+    /** Thanh tien do: phan dau mau color, phan con lai la nen. */
+    private LinearLayout ratioBar(float ratio, int color) {
+        float r = Math.max(0f, Math.min(1f, ratio));
+        LinearLayout track = hbox();
+        track.setBackground(Theme.rounded(Theme.line(this), 999, this));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8));
+        tp.setMargins(0, dp(12), 0, 0);
+        track.setLayoutParams(tp);
+        View fill = new View(this);
+        fill.setBackground(Theme.rounded(color, 999, this));
+        fill.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, r));
+        View rest = new View(this);
+        rest.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - r));
+        track.addView(fill);
+        track.addView(rest);
+        return track;
+    }
+
+    private LinearLayout statTile(String label, String value, String sub) {
+        LinearLayout t = card(0);
+        t.setPadding(dp(14), dp(14), dp(14), dp(14));
+        t.addView(miniLabel(label));
+        t.addView(text(value, 26, Theme.text(this), true));
+        t.addView(muted(sub));
+        return t;
+    }
+
+    private static String stateLabel(String state) {
+        if ("locked".equals(state)) return "Đã khóa";
+        if ("warn".equals(state)) return "Sắp hết giờ";
+        if ("ok".equals(state) || "active".equals(state)) return "Đang dùng được";
+        if ("limit_reached".equals(state)) return "Hết giờ dùng";
+        if ("outside_hours".equals(state)) return "Ngoài giờ cho phép";
+        if ("exhausted".equals(state)) return "Hết giờ dùng";
+        if (state == null || state.isEmpty()) return "Chưa rõ";
+        return state;
+    }
+
+    private int stateColor(String state) {
+        if ("locked".equals(state) || "exhausted".equals(state) || "limit_reached".equals(state)) return Theme.DANGER;
+        if ("warn".equals(state) || "outside_hours".equals(state)) return Theme.AMBER;
+        return Theme.OK;
+    }
+
+    private static String timeOf(long ms) {
+        return new SimpleDateFormat("HH:mm dd/MM", Locale.US).format(new Date(ms));
+    }
+
+    private static String timeNow() {
+        return new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    // ---- Vong doi ----
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -187,169 +299,108 @@ public class MainActivity extends Activity {
             prefs().edit().putString(KEY_RELAY, DEFAULT_RELAY).apply();
         }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout root = vbox();
         root.setBackgroundColor(Theme.bg(this));
-        root.setPadding(dp(16), 0, dp(16), dp(28));
+        root.addView(buildHeader());
 
-        // Dau trang
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(Theme.PURPLE);
-        header.setPadding(dp(20), dp(30), dp(12), dp(22));
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView h1 = new TextView(this);
-        h1.setText("Nam Linh Shield");
-        h1.setTextSize(22);
-        h1.setTextColor(0xFFFFFFFF);
-        h1.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView h2 = new TextView(this);
-        h2.setText("Theo dõi máy con của bạn");
-        h2.setTextSize(13);
-        h2.setTextColor(0xE6FFFFFF);
-        titles.addView(h1);
-        titles.addView(h2);
-        header.addView(titles);
-        TextView refresh = new TextView(this);
-        refresh.setText("Làm mới");
-        refresh.setTextColor(0xFFFFFFFF);
-        refresh.setTypeface(Typeface.DEFAULT_BOLD);
-        refresh.setPadding(dp(14), dp(10), dp(14), dp(10));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0x33FFFFFF);
-        pill.setCornerRadius(dp(20));
-        refresh.setBackground(pill);
-        refresh.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                loadDevices(true);
-            }
-        });
-        header.addView(refresh);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hp.setMargins(-dp(16), 0, -dp(16), dp(8));
-        header.setLayoutParams(hp);
-        root.addView(header);
-
-        // Noi dung: may con (nap sau khi tai)
-        root.addView(sectionLabel("Máy con"));
-        devicesMsg = muted("Đang tải...");
-        root.addView(devicesMsg);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        root.addView(content);
-
-        // Thong bao
-        root.addView(sectionLabel("Thông báo"));
-        LinearLayout watchCard = card(0);
-        LinearLayout watchRow = new LinearLayout(this);
-        watchRow.setOrientation(LinearLayout.HORIZONTAL);
-        watchRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout watchText = new LinearLayout(this);
-        watchText.setOrientation(LinearLayout.VERTICAL);
-        watchText.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        watchText.addView(title("Báo khi con xin thêm giờ"));
-        watchText.addView(muted("Và khi máy con cài game mới"));
-        watchRow.addView(watchText);
-        final Switch sw = new Switch(this);
-        sw.setChecked(isWatching());
-        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                prefs().edit().putBoolean("watching", on).apply();
-                if (on) {
-                    startService(new Intent(MainActivity.this, WatchService.class));
-                } else {
-                    stopService(new Intent(MainActivity.this, WatchService.class));
-                }
-            }
-        });
-        watchRow.addView(sw);
-        watchCard.addView(watchRow);
-        root.addView(watchCard);
-
-        // Ma go cai dat
-        root.addView(sectionLabel("Gỡ cài đặt máy con"));
-        LinearLayout codeCard = card(0);
-        codeCard.addView(muted("Mã 6 số đổi mỗi 30 giây. Trẻ cần mã này và khóa gỡ để gỡ phần mềm."));
-        codeView = new TextView(this);
-        codeView.setTextSize(38);
-        codeView.setTextColor(Theme.PURPLE);
-        codeView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        codeView.setGravity(Gravity.CENTER);
-        codeView.setPadding(0, dp(10), 0, dp(2));
-        codeCard.addView(codeView);
-        countdownView = muted("");
-        countdownView.setGravity(Gravity.CENTER);
-        codeCard.addView(countdownView);
-        codeCard.addView(muted("Khóa gỡ cài đặt"));
-        uninstallKeyView = new TextView(this);
-        uninstallKeyView.setTextSize(20);
-        uninstallKeyView.setTextColor(Theme.text(this));
-        uninstallKeyView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        uninstallKeyView.setGravity(Gravity.CENTER);
-        uninstallKeyView.setPadding(0, dp(4), 0, dp(4));
-        codeCard.addView(uninstallKeyView);
-        root.addView(codeCard);
-
-        // Ket noi (an mac dinh, phu huynh chi can dan khoa mot lan)
-        root.addView(sectionLabel("Kết nối"));
-        LinearLayout connCard = card(0);
-        TextView toggle = title("Cài đặt kết nối ▾");
-        toggle.setPadding(0, 0, 0, 0);
-        connCard.addView(muted("Mở trang Phụ huynh trên máy con và quét mã QR để ghép. Không cần nhập gì."));
-        connCard.addView(button("Quét QR để ghép máy", Theme.PURPLE, 0xFFFFFFFF, false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivityForResult(new Intent(MainActivity.this, QrScanActivity.class), REQ_QR);
-            }
-        }));
-        connCard.addView(toggle);
-        connectionBox = new LinearLayout(this);
-        connectionBox.setOrientation(LinearLayout.VERTICAL);
-        connectionBox.setVisibility(View.GONE);
-        secretInput = addField(connectionBox, "Khóa TOTP (dán từ máy con)", "Dán khóa TOTP",
-                prefs().getString(KEY_SECRET, ""), false);
-        uninstallKeyInput = addField(connectionBox, "Khóa gỡ cài đặt (8 ký tự)", "XXXX-XXXX",
-                prefs().getString(KEY_UNINSTALL, ""), false);
-        relayInput = addField(connectionBox, "Địa chỉ relay", DEFAULT_RELAY,
-                prefs().getString(KEY_RELAY, DEFAULT_RELAY), false);
-        tokenInput = addField(connectionBox, "Token phụ huynh", "Token",
-                prefs().getString(KEY_TOKEN, ""), true);
-        connectionBox.addView(button("Lưu kết nối", Theme.PURPLE, 0xFFFFFFFF, false, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                prefs().edit()
-                        .putString(KEY_SECRET, secretInput.getText().toString().trim())
-                        .putString(KEY_UNINSTALL, uninstallKeyInput.getText().toString().trim().toUpperCase())
-                        .putString(KEY_RELAY, relayInput.getText().toString().trim())
-                        .putString(KEY_TOKEN, tokenInput.getText().toString().trim())
-                        .apply();
-                refreshCode();
-                loadDevices(true);
-                Toast.makeText(MainActivity.this, "Đã lưu", Toast.LENGTH_SHORT).show();
-            }
-        }));
-        connCard.addView(connectionBox);
-        toggle.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean show = connectionBox.getVisibility() != View.VISIBLE;
-                connectionBox.setVisibility(show ? View.VISIBLE : View.GONE);
-                ((TextView) v).setText(show ? "Cài đặt kết nối ▴" : "Cài đặt kết nối ▾");
-            }
-        });
-        root.addView(connCard);
-
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setBackgroundColor(Theme.bg(this));
-        scroll.addView(root);
-        setContentView(scroll);
+        pageBox = vbox();
+        pageBox.setPadding(dp(16), dp(4), dp(16), dp(24));
+        scroll.addView(pageBox);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(buildNav());
+        setContentView(root);
+        selectTab(TAB_OVERVIEW);
         UpdateChecker.check(this, false);
+    }
+
+    private LinearLayout buildHeader() {
+        LinearLayout header = hbox();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(20), dp(30), dp(16), dp(12));
+        LinearLayout titles = vbox();
+        titles.setLayoutParams(weighted(1f));
+        titles.addView(text("Nam Linh Digital", 22, Theme.text(this), true));
+        headerSub = muted("Đang tải...");
+        headerSub.setPadding(0, dp(2), 0, 0);
+        titles.addView(headerSub);
+        header.addView(titles);
+        TextView refresh = text("Làm mới", 13, Theme.PRIMARY, true);
+        refresh.setPadding(dp(14), dp(9), dp(14), dp(9));
+        refresh.setBackground(Theme.outlined(Theme.PRIMARY, 999, this));
+        refresh.setOnClickListener(on(new Action() {
+            @Override
+            public void run() {
+                loadDevices(true);
+            }
+        }));
+        header.addView(refresh);
+        return header;
+    }
+
+    private LinearLayout buildNav() {
+        LinearLayout nav = hbox();
+        nav.setBackgroundColor(Theme.card(this));
+        nav.setPadding(dp(4), dp(6), dp(4), dp(20));
+        for (int i = 0; i < TAB_NAMES.length; i++) {
+            final int idx = i;
+            LinearLayout item = vbox();
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setLayoutParams(weighted(1f));
+            View bar = new View(this);
+            bar.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(3)));
+            tabBars[i] = bar;
+            TextView label = text(TAB_NAMES[i], 12, Theme.muted(this), false);
+            label.setPadding(0, dp(6), 0, 0);
+            tabViews[i] = label;
+            item.addView(bar);
+            item.addView(label);
+            item.setOnClickListener(on(new Action() {
+                @Override
+                public void run() {
+                    selectTab(idx);
+                }
+            }));
+            nav.addView(item);
+        }
+        return nav;
+    }
+
+    private void selectTab(int t) {
+        tab = t;
+        for (int i = 0; i < tabViews.length; i++) {
+            boolean on = i == t;
+            tabViews[i].setTextColor(on ? Theme.PRIMARY : Theme.muted(this));
+            tabViews[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tabBars[i].setBackground(on ? Theme.rounded(Theme.PRIMARY, 2, this) : null);
+        }
+        // Cac o chi co o tab Cai dat, de vong cap nhat khong ghi vao view da bo
+        codeView = null;
+        countdownView = null;
+        uninstallKeyView = null;
+        connectionBox = null;
+        secretInput = null;
+        uninstallKeyInput = null;
+        relayInput = null;
+        tokenInput = null;
+        scroll.scrollTo(0, 0);
+        switch (t) {
+            case TAB_PROTECT:
+                renderProtect();
+                break;
+            case TAB_NOTICE:
+                renderNotice();
+                break;
+            case TAB_SETTINGS:
+                renderSettings();
+                break;
+            default:
+                renderOverview();
+                break;
+        }
     }
 
     @Override
@@ -359,6 +410,185 @@ public class MainActivity extends Activity {
             pairFromPayload(data.getStringExtra(QrScanActivity.EXTRA_PAYLOAD));
         }
     }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        handler.post(tick);
+        if (System.currentTimeMillis() - lastLoad > REFRESH_GAP_MS) {
+            loadDevices(false);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(tick);
+        if (emDialog != null && emDialog.isShowing()) emDialog.dismiss();
+    }
+
+    // ---- Ma TOTP va ma khan cap ----
+
+    private void refreshCode() {
+        if (uninstallKeyView != null) {
+            String uk = prefs().getString(KEY_UNINSTALL, "");
+            uninstallKeyView.setText(uk.isEmpty() ? "Chưa có khóa" : uk);
+        }
+        if (codeView == null || countdownView == null) return;
+        String secret = prefs().getString(KEY_SECRET, "");
+        if (secret.isEmpty()) {
+            codeView.setText("------");
+            countdownView.setText("Chưa có khóa TOTP. Quét mã QR để ghép.");
+            return;
+        }
+        long now = System.currentTimeMillis() / 1000L;
+        try {
+            codeView.setText(Totp.code(secret, now));
+            countdownView.setText("Đổi sau " + Totp.secondsLeft(now) + " giây");
+        } catch (Exception e) {
+            codeView.setText("------");
+            countdownView.setText("Khóa TOTP không hợp lệ");
+        }
+    }
+
+    /** Tờ khóa khẩn cấp: mã 8 số đổi mỗi 5 phút, cập nhật theo nhịp tick. */
+    private void showEmergencySheet(final String deviceId, String deviceName) {
+        final String secret = prefs().getString(KEY_SECRET, "");
+        if (secret.isEmpty()) {
+            Toast.makeText(this, "Chưa có khóa bí mật. Hãy ghép máy lại.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout sheet = vbox();
+        sheet.setPadding(dp(20), dp(12), dp(20), dp(24));
+        GradientDrawable sheetBg = new GradientDrawable();
+        sheetBg.setColor(Theme.card(this));
+        float r = dp(28);
+        sheetBg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+        sheet.setBackground(sheetBg);
+
+        View handle = new View(this);
+        handle.setBackground(Theme.rounded(Theme.line(this), 999, this));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(44), dp(5));
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.bottomMargin = dp(16);
+        sheet.addView(handle, hp);
+
+        sheet.addView(text("Mã khẩn cấp", 20, Theme.text(this), true));
+        TextView desc = muted("Nhập mã này trên màn hình khóa của " + deviceName
+                + " để vào máy. Mã đổi mỗi 5 phút.");
+        desc.setLineSpacing(dp(2), 1f);
+        sheet.addView(desc);
+
+        LinearLayout box = vbox();
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setBackground(Theme.rounded(Theme.surface(this), 20, this));
+        box.setPadding(dp(16), dp(18), dp(16), dp(18));
+        box.addView(miniLabel("Mã hiện tại"));
+        emCode = text("--------", 34, Theme.PRIMARY, true);
+        emCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        emCode.setPadding(0, dp(8), 0, 0);
+        box.addView(emCode);
+        emCountdown = text("", 14, Theme.AMBER, true);
+        emCountdown.setPadding(0, dp(10), 0, 0);
+        box.addView(emCountdown);
+        emTrack = ratioBar(1f, Theme.AMBER);
+        box.addView(emTrack);
+        LinearLayout.LayoutParams bp = matchWrap(16);
+        sheet.addView(box, bp);
+
+        sheet.addView(step("1", "Con chọn người dùng và nhập mã vào ô mật khẩu."), matchWrap(16));
+        sheet.addView(step("2", "Khi mở được máy, bấm Mở khóa để khôi phục mật khẩu cũ."), matchWrap(12));
+
+        final Dialog self = dlg;
+        sheet.addView(pair(
+                actionButton("Sao chép mã", Theme.muted(this), Theme.text(this), true, on(new Action() {
+                    @Override
+                    public void run() {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null && emCode != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("Mã khẩn cấp",
+                                    emCode.getText().toString().replace(" ", "")));
+                            Toast.makeText(MainActivity.this, "Đã sao chép mã", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })),
+                actionButton("Mở khóa", Theme.OK, 0xFFFFFFFF, false, on(new Action() {
+                    @Override
+                    public void run() {
+                        sendCommand(deviceId, "emergency_unlock", 0);
+                        self.dismiss();
+                    }
+                })), 16));
+
+        TextView close = text("Đóng", 14, Theme.muted(this), true);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(0, dp(14), 0, 0);
+        close.setOnClickListener(on(new Action() {
+            @Override
+            public void run() {
+                self.dismiss();
+            }
+        }));
+        sheet.addView(close, matchWrap(0));
+
+        dlg.setContentView(sheet);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+        }
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface d) {
+                if (emDialog == self) emDialog = null;
+            }
+        });
+        emDialog = dlg;
+        dlg.show();
+        updateEmergency();
+    }
+
+    private LinearLayout step(String n, String s) {
+        LinearLayout row = hbox();
+        row.setGravity(Gravity.TOP);
+        TextView num = text(n, 12, Theme.PRIMARY, true);
+        num.setGravity(Gravity.CENTER);
+        num.setBackground(Theme.rounded(Theme.PRIMARY_SOFT, 999, this));
+        num.setLayoutParams(new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView body = text(s, 14, Theme.text(this), false);
+        body.setLayoutParams(weighted(1f));
+        body.setPadding(dp(12), dp(2), 0, 0);
+        row.addView(num);
+        row.addView(body);
+        return row;
+    }
+
+    private void updateEmergency() {
+        if (emDialog == null || !emDialog.isShowing() || emCode == null) return;
+        String secret = prefs().getString(KEY_SECRET, "");
+        try {
+            long now = System.currentTimeMillis() / 1000L;
+            String code = Totp.emergencyCode(secret, now);
+            int left = Totp.emergencySecondsLeft(now);
+            emCode.setText(code.length() == 8 ? code.substring(0, 4) + " " + code.substring(4) : code);
+            emCountdown.setText("Đổi sau " + (left / 60) + " phút " + (left % 60) + " giây");
+            float ratio = Math.max(0f, Math.min(1f, left / (float) EMERGENCY_WINDOW));
+            emTrack.getChildAt(0).setLayoutParams(
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, ratio));
+            emTrack.getChildAt(1).setLayoutParams(
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - ratio));
+            emTrack.requestLayout();
+        } catch (Exception e) {
+            emCode.setText("------");
+            emCountdown.setText("Không tính được mã");
+        }
+    }
+
+    // ---- Ghep may ----
 
     /**
      * Doc noi dung QR: luu khoa TOTP, khoa go va relay, roi doi ma ghep lay token phu huynh rieng.
@@ -373,7 +603,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (data.optInt("v") != 1) {
-            Toast.makeText(this, "Mã QR không phải của Nam Linh Shield", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Mã QR không phải của Nam Linh Digital", Toast.LENGTH_LONG).show();
             return;
         }
         final String relay = data.optString("relay");
@@ -386,11 +616,11 @@ public class MainActivity extends Activity {
         }
         prefs().edit()
                 .putString(KEY_SECRET, totp)
-                .putString(KEY_UNINSTALL, uk.toUpperCase())
+                .putString(KEY_UNINSTALL, uk.toUpperCase(Locale.ROOT))
                 .putString(KEY_RELAY, relay)
                 .apply();
         refreshCode();
-        devicesMsg.setText("Đang ghép điện thoại...");
+        headerSub.setText("Đang ghép điện thoại...");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -420,41 +650,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean isWatching() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("watching", false);
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        handler.post(tick);
-        if (System.currentTimeMillis() - lastLoad > REFRESH_GAP_MS) {
-            loadDevices(false);
-        }
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        handler.removeCallbacks(tick);
-    }
-
-    private void refreshCode() {
-        String uk = prefs().getString(KEY_UNINSTALL, "");
-        uninstallKeyView.setText(uk.isEmpty() ? "Chưa có khóa" : uk);
-        String secret = prefs().getString(KEY_SECRET, "");
-        if (secret.isEmpty()) {
-            codeView.setText("------");
-            countdownView.setText("Chưa có khóa TOTP. Mở \"Cài đặt kết nối\" để nhập.");
-            return;
-        }
-        long now = System.currentTimeMillis() / 1000L;
-        try {
-            codeView.setText(Totp.code(secret, now));
-            countdownView.setText("Đổi sau " + Totp.secondsLeft(now) + " giây");
-        } catch (Exception e) {
-            codeView.setText("------");
-            countdownView.setText("Khóa TOTP không hợp lệ");
-        }
+        return prefs().getBoolean("watching", false);
     }
 
     // ---- May con ----
@@ -463,12 +659,14 @@ public class MainActivity extends Activity {
         final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
         final String token = prefs().getString(KEY_TOKEN, "");
         if (token.isEmpty()) {
-            devicesMsg.setText("Nhập token phụ huynh ở mục Cài đặt kết nối.");
+            lastJson = null;
+            headerSub.setText("Chưa ghép điện thoại");
+            renderCurrent();
             return;
         }
         if (!force && System.currentTimeMillis() - lastLoad < REFRESH_GAP_MS) return;
         lastLoad = System.currentTimeMillis();
-        devicesMsg.setText("Đang tải...");
+        headerSub.setText("Đang tải...");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -479,7 +677,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            devicesMsg.setText("Không tải được: " + e.getMessage());
+                            headerSub.setText("Không tải được: " + e.getMessage());
                         }
                     });
                     return;
@@ -487,11 +685,18 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        renderDevices(json);
+                        lastJson = json;
+                        headerSub.setText("Cập nhật lúc " + timeNow());
+                        renderCurrent();
                     }
                 });
             }
         }).start();
+    }
+
+    private void renderCurrent() {
+        if (tab == TAB_OVERVIEW) renderOverview();
+        else if (tab == TAB_PROTECT) renderProtect();
     }
 
     /** Gui lenh den may con qua relay (cong gio, khoa may). */
@@ -528,256 +733,432 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private static String stateLabel(String state) {
-        if ("locked".equals(state)) return "Đã khóa";
-        if ("warn".equals(state)) return "Sắp hết giờ";
-        if ("ok".equals(state) || "active".equals(state)) return "Đang dùng được";
-        if ("limit_reached".equals(state)) return "Hết giờ dùng";
-        if ("outside_hours".equals(state)) return "Ngoài giờ cho phép";
-        if (state == null || state.isEmpty()) return "Chưa rõ";
-        return state;
+    private String emptyMessage() {
+        return prefs().getString(KEY_TOKEN, "").isEmpty()
+                ? "Chưa ghép điện thoại. Vào tab Cài đặt và quét mã QR trên máy con."
+                : "Đang tải dữ liệu...";
     }
 
-    private static int stateColor(String state) {
-        if ("locked".equals(state) || "exhausted".equals(state)) return RED;
-        if ("warn".equals(state)) return AMBER;
-        return GREEN;
-    }
-
-    private void renderDevices(String json) {
-        content.removeAllViews();
+    private JSONArray devicesOf(String json) {
         try {
-            JSONArray devices = new JSONObject(json).optJSONArray("devices");
-            if (devices == null || devices.length() == 0) {
-                devicesMsg.setText("Chưa có máy con nào. Máy con cần đăng ký với relay này.");
-                return;
-            }
-            devicesMsg.setText("Cập nhật lúc " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-                    .format(new java.util.Date()));
-            for (int i = 0; i < devices.length(); i++) {
-                addDevice(devices.getJSONObject(i));
-            }
+            return new JSONObject(json).optJSONArray("devices");
         } catch (Exception e) {
-            devicesMsg.setText("Dữ liệu không đọc được: " + e.getMessage());
+            return null;
         }
     }
 
-    private void addDevice(final JSONObject d) throws Exception {
-        final String id = d.optString("id");
-        String name = d.optString("name", "Máy con");
-        JSONObject st = d.optJSONObject("status");
+    // ---- Tab Tong quan ----
 
-        // The trang thai
-        LinearLayout status = card(14);
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        left.addView(title(name));
-        long lastSeen = d.optLong("last_seen", 0);
-        boolean online = Devices.online(d, System.currentTimeMillis());
-        TextView presence = new TextView(this);
-        presence.setTextSize(13);
-        presence.setTypeface(Typeface.DEFAULT_BOLD);
-        if (online) {
-            presence.setText("● Đang bật");
-            presence.setTextColor(GREEN);
-        } else {
-            presence.setText("● Đang tắt" + (lastSeen > 0 ? " · từ " + timeOf(lastSeen) : ""));
-            presence.setTextColor(Theme.muted(this));
-        }
-        left.addView(presence);
-        if (st == null) {
-            left.addView(muted("Chưa có dữ liệu. Máy con cần đang bật và kết nối."));
-            top.addView(left);
-            status.addView(top);
-            content.addView(status);
+    private void renderOverview() {
+        pageBox.removeAllViews();
+        if (lastJson == null) {
+            pageBox.addView(emptyCard(emptyMessage(), 0));
             return;
         }
-        String state = st.optString("state");
-        if (online) {
-            left.addView(big(stateLabel(state), stateColor(state)));
+        JSONArray devices = devicesOf(lastJson);
+        if (devices == null || devices.length() == 0) {
+            pageBox.addView(emptyCard("Chưa có máy con nào. Máy con cần đăng ký với relay này.", 0));
+            return;
+        }
+        for (int i = 0; i < devices.length(); i++) {
+            try {
+                addOverviewDevice(devices.getJSONObject(i), i == 0 ? 0 : 14);
+            } catch (Exception e) {
+                pageBox.addView(emptyCard("Không đọc được dữ liệu của một máy con.", 14));
+            }
+        }
+    }
+
+    private void addOverviewDevice(final JSONObject d, int top) throws Exception {
+        final String id = d.optString("id");
+        final String name = d.optString("name", "Máy con");
+        JSONObject st = d.optJSONObject("status");
+        long lastSeen = d.optLong("last_seen", 0);
+        boolean online = Devices.online(d, System.currentTimeMillis());
+
+        LinearLayout hero = card(top);
+        LinearLayout head = hbox();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout left = vbox();
+        left.setLayoutParams(weighted(1f));
+        left.addView(title(name));
+        String presenceText = online
+                ? "● Đang bật"
+                : "● Đang tắt" + (lastSeen > 0 ? " · từ " + timeOf(lastSeen) : "");
+        TextView presence = text(presenceText, 13, online ? Theme.OK : Theme.muted(this), true);
+        presence.setPadding(0, dp(2), 0, 0);
+        left.addView(presence);
+        head.addView(left);
+        hero.addView(head);
+
+        if (st == null) {
+            hero.addView(muted("Chưa có dữ liệu. Máy con cần đang bật và kết nối."));
         } else {
-            left.addView(big(stateLabel(state) + " (lần cuối)", Theme.muted(this)));
-        }
-        String cur = Devices.currentApp(d);
-        if (online && !cur.isEmpty()) {
-            left.addView(line("Đang dùng: " + cur));
-        }
-        top.addView(left);
-        int used = st.optInt("used_minutes");
-        int limit = st.optInt("limit_minutes");
-        top.addView(chip((limit > 0 ? used + "/" + limit + " phút" : used + " phút"), 0xFF4B5563));
-        status.addView(top);
+            String state = st.optString("state");
+            int color = online ? stateColor(state) : Theme.muted(this);
+            String label = stateLabel(state) + (online ? "" : " (lần cuối)");
+            head.addView(pill(label, color, softOf(color)));
 
-        if (limit > 0) {
-            ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(limit);
-            bar.setProgress(Math.min(used, limit));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(8));
-            blp.setMargins(0, dp(12), 0, 0);
-            bar.setLayoutParams(blp);
-            status.addView(bar);
+            int used = st.optInt("used_minutes");
+            int limit = st.optInt("limit_minutes");
+            LinearLayout nums = hbox();
+            nums.setGravity(Gravity.BOTTOM);
+            nums.setLayoutParams(matchWrap(16));
+            LinearLayout numLeft = vbox();
+            numLeft.setLayoutParams(weighted(1f));
+            numLeft.addView(miniLabel("Hôm nay"));
+            LinearLayout valueRow = hbox();
+            valueRow.setGravity(Gravity.BOTTOM);
+            valueRow.addView(text(String.valueOf(used), 34, Theme.text(this), true));
+            valueRow.addView(text(limit > 0 ? " / " + limit + " phút" : " phút", 15, Theme.muted(this), false));
+            numLeft.addView(valueRow);
+            nums.addView(numLeft);
+            if (limit > 0) {
+                nums.addView(text("Còn " + Math.max(0, limit - used) + " phút", 13, Theme.PRIMARY, true));
+            }
+            hero.addView(nums);
+            if (limit > 0) {
+                hero.addView(ratioBar((float) used / limit, used >= limit ? Theme.DANGER : Theme.PRIMARY));
+            }
+
+            String cur = Devices.currentApp(d);
+            if (online && !cur.isEmpty()) {
+                LinearLayout chip = hbox();
+                chip.setGravity(Gravity.CENTER_VERTICAL);
+                chip.setBackground(Theme.rounded(Theme.surface(this), 12, this));
+                chip.setPadding(dp(12), dp(10), dp(12), dp(10));
+                chip.setLayoutParams(matchWrap(14));
+                chip.addView(text("Đang mở", 12, Theme.muted(this), true));
+                TextView app = text(cur, 14, Theme.text(this), true);
+                app.setPadding(dp(8), 0, 0, 0);
+                chip.addView(app);
+                hero.addView(chip);
+            }
+            if (!online) {
+                hero.addView(muted("Số liệu là lần cuối máy con kết nối. Lệnh sẽ áp dụng khi máy bật lại."));
+            }
         }
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.addView(tileButton("+15 phút", Theme.PURPLE, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sendCommand(id, "grant_minutes", 15);
-            }
-        }));
-        actions.addView(tileButton("Khóa ngay", RED, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sendCommand(id, "lock_now", 0);
-            }
-        }));
-        status.addView(actions);
+        pageBox.addView(pair(
+                actionButton("+15 phút", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+                    @Override
+                    public void run() {
+                        sendCommand(id, "grant_minutes", 15);
+                    }
+                })),
+                actionButton("Khóa ngay", Theme.DANGER, Theme.DANGER, true, on(new Action() {
+                    @Override
+                    public void run() {
+                        sendCommand(id, "lock_now", 0);
+                    }
+                })), 12));
 
-        LinearLayout emergency = new LinearLayout(this);
-        emergency.setOrientation(LinearLayout.HORIZONTAL);
-        emergency.setPadding(0, dp(8), 0, 0);
-        emergency.addView(tileButton("Khóa khẩn cấp", RED, new View.OnClickListener() {
+        LinearLayout em = card(12);
+        em.setOrientation(LinearLayout.HORIZONTAL);
+        em.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = text("!", 18, Theme.DANGER_DARK, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(Theme.rounded(Theme.DANGER_SOFT, 12, this));
+        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        em.addView(icon);
+        LinearLayout etx = vbox();
+        etx.setLayoutParams(weighted(1f));
+        etx.setPadding(dp(12), 0, 0, 0);
+        etx.addView(title("Khóa khẩn cấp"));
+        etx.addView(muted("Con nhập mã trên màn hình khóa để vào máy"));
+        em.addView(etx);
+        em.addView(text("›", 22, Theme.muted(this), false));
+        em.setOnClickListener(on(new Action() {
             @Override
-            public void onClick(View v) {
-                sendCommand(id, "emergency_lock", 0);
-                showEmergencyCode(true);
+            public void run() {
+                confirmEmergency(id, name);
             }
         }));
-        emergency.addView(tileButton("Xem mã", Theme.PURPLE, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showEmergencyCode(false);
-            }
-        }));
-        emergency.addView(tileButton("Mở khóa", Theme.OK, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sendCommand(id, "emergency_unlock", 0);
-            }
-        }));
-        status.addView(emergency);
-        if (!online) {
-            status.addView(muted("Số liệu bên dưới là lần cuối máy con kết nối. Lệnh sẽ áp dụng khi máy bật lại."));
+        pageBox.addView(em);
+    }
+
+    /** Khoa khan cap doi mat khau Windows cua con, nen hoi xac nhan truoc. */
+    private void confirmEmergency(final String id, final String name) {
+        new AlertDialog.Builder(this)
+                .setTitle("Khóa khẩn cấp " + name + "?")
+                .setMessage("Máy sẽ khóa và mật khẩu Windows của con được thay bằng mã khẩn cấp. "
+                        + "Con cần nhập mã này trên màn hình khóa. Bấm \"Mở khóa\" để khôi phục.")
+                .setPositiveButton("Khóa", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        sendCommand(id, "emergency_lock", 0);
+                        showEmergencySheet(id, name);
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    // ---- Tab Bao ve ----
+
+    private void renderProtect() {
+        pageBox.removeAllViews();
+        if (lastJson == null) {
+            pageBox.addView(emptyCard(emptyMessage(), 0));
+            return;
         }
-        content.addView(status);
+        JSONArray devices = devicesOf(lastJson);
+        if (devices == null || devices.length() == 0) {
+            pageBox.addView(emptyCard("Chưa có máy con nào.", 0));
+            return;
+        }
+        for (int i = 0; i < devices.length(); i++) {
+            try {
+                addProtectDevice(devices.getJSONObject(i));
+            } catch (Exception e) {
+                pageBox.addView(emptyCard("Không đọc được dữ liệu bảo vệ.", 14));
+            }
+        }
+    }
 
-        // Bao ve: luoi 2 cot
-        JSONObject sn = st.optJSONObject("snapshot");
-        if (sn == null) return;
+    private void addProtectDevice(JSONObject d) throws Exception {
+        String name = d.optString("name", "Máy con");
+        JSONObject st = d.optJSONObject("status");
+        JSONObject sn = st == null ? null : st.optJSONObject("snapshot");
+        pageBox.addView(sectionLabel(name));
+        if (sn == null) {
+            pageBox.addView(emptyCard("Chưa có dữ liệu. Máy con cần đang bật và kết nối.", 0));
+            return;
+        }
+
         JSONArray games = sn.optJSONArray("games");
         int gameCount = games == null ? 0 : games.length();
         JSONObject gq = sn.optJSONObject("game_quota");
-        String gameSub = gq != null && gq.optInt("limit_minutes") > 0
-                ? gq.optInt("used_minutes") + "/" + gq.optInt("limit_minutes") + " phút"
+        boolean quota = gq != null && gq.optInt("limit_minutes") > 0;
+        String gameSub = quota
+                ? Math.round(gq.optDouble("used_minutes", 0)) + "/" + gq.optInt("limit_minutes") + " phút"
                 : "Chưa đặt giới hạn";
         JSONArray hits = sn.optJSONArray("dns_hits");
         int hitCount = hits == null ? 0 : hits.length();
+        pageBox.addView(pair(
+                statTile("Game đã cài", String.valueOf(gameCount), gameSub),
+                statTile("Web bị chặn", String.valueOf(hitCount), hitCount > 0 ? "trang hôm nay" : "Không có"),
+                0));
+
+        LinearLayout ac = card(14);
+        ac.addView(title("Ứng dụng dùng nhiều"));
         JSONArray apps = sn.optJSONArray("top_apps");
-        String topApp = apps != null && apps.length() > 0 ? apps.getJSONObject(0).optString("name") : "Chưa có";
+        if (apps == null || apps.length() == 0) {
+            ac.addView(muted("Chưa có dữ liệu hôm nay."));
+        } else {
+            double max = 0;
+            for (int i = 0; i < apps.length(); i++) {
+                max = Math.max(max, apps.getJSONObject(i).optDouble("minutes", 0));
+            }
+            int shown = Math.min(apps.length(), MAX_APPS);
+            for (int i = 0; i < shown; i++) {
+                JSONObject a = apps.getJSONObject(i);
+                double m = a.optDouble("minutes", 0);
+                LinearLayout line = hbox();
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                line.setPadding(0, dp(10), 0, 0);
+                TextView appName = text(a.optString("name"), 14, Theme.text(this), true);
+                appName.setLayoutParams(weighted(1f));
+                line.addView(appName);
+                line.addView(text(Math.round(m) + " phút", 13, Theme.muted(this), false));
+                ac.addView(line);
+                ac.addView(ratioBar(max > 0 ? (float) (m / max) : 0f, Theme.PRIMARY));
+            }
+        }
+        pageBox.addView(ac);
 
-        content.addView(sectionLabel("Bảo vệ"));
-        content.addView(tile(new String[] {"Game đã cài", gameCount + " game", gameSub},
-                new String[] {"Web bị chặn", hitCount + " trang", hitCount > 0 ? "hôm nay" : "Không có"}));
-        content.addView(tile(new String[] {"Ứng dụng dùng nhiều", topApp, apps == null ? "" : "top đầu"},
-                new String[] {"Giờ game", gq != null && gq.optInt("limit_minutes") > 0 ? "Đang đặt" : "Tắt",
-                        gameSub}));
-
-        // Danh sach game
-        if (gameCount > 0) {
-            LinearLayout gcard = card(14);
-            gcard.addView(title("Game đã cài"));
+        LinearLayout gc = card(14);
+        gc.addView(title("Game đã cài"));
+        if (gameCount == 0) {
+            gc.addView(muted("Chưa phát hiện game nào."));
+        } else {
             int shown = Math.min(gameCount, MAX_GAME_LINES);
             for (int j = 0; j < shown; j++) {
                 JSONObject g = games.getJSONObject(j);
-                String src = g.optString("source");
-                String label = "installed".equals(src) ? "" : "  ·  " + Devices.sourceLabel(src);
-                gcard.addView(muted("• " + g.optString("name") + label));
+                LinearLayout row = hbox();
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(8), 0, 0);
+                TextView gname = text(g.optString("name"), 14, Theme.text(this), false);
+                gname.setLayoutParams(weighted(1f));
+                row.addView(gname);
+                row.addView(text(Devices.sourceLabel(g.optString("source")), 12, Theme.muted(this), true));
+                gc.addView(row);
             }
-            if (gameCount > shown) gcard.addView(muted("… và " + (gameCount - shown) + " game khác"));
-            content.addView(gcard);
+            if (gameCount > shown) gc.addView(muted("… và " + (gameCount - shown) + " game khác"));
         }
+        pageBox.addView(gc);
 
-        if (hitCount > 0) {
-            LinearLayout hcard = card(14);
-            hcard.addView(title("Trang web bị chặn hôm nay"));
-            for (int j = 0; j < Math.min(hitCount, 8); j++) {
+        LinearLayout hc = card(14);
+        hc.addView(title("Trang web bị chặn hôm nay"));
+        if (hitCount == 0) {
+            hc.addView(muted("Không có lần chặn nào hôm nay."));
+        } else {
+            for (int j = 0; j < Math.min(hitCount, MAX_HOSTS); j++) {
                 JSONObject h = hits.getJSONObject(j);
-                hcard.addView(muted("• " + h.optString("host") + "  (" + h.optInt("count") + " lần)"));
+                LinearLayout row = hbox();
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(8), 0, 0);
+                TextView host = text(h.optString("host"), 13, Theme.text(this), false);
+                host.setTypeface(Typeface.MONOSPACE);
+                host.setLayoutParams(weighted(1f));
+                row.addView(host);
+                row.addView(text(h.optInt("count") + " lần", 12, Theme.muted(this), true));
+                hc.addView(row);
             }
-            content.addView(hcard);
         }
+        pageBox.addView(hc);
     }
 
-    /** Hien ma khan cap 8 so (doi moi 5 phut), tinh tu khoa TOTP da luu tren dien thoai. */
-    private void showEmergencyCode(final boolean afterLock) {
-        final String secret = prefs().getString(KEY_SECRET, "");
-        if (secret.isEmpty()) {
-            Toast.makeText(this, "Chưa có khóa bí mật. Hãy ghép máy lại.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try {
-            long now = System.currentTimeMillis() / 1000L;
-            String code = Totp.emergencyCode(secret, now);
-            int left = Totp.emergencySecondsLeft(now);
-            String text = "Mã khẩn cấp: " + code + "\n\nĐổi sau " + (left / 60) + " phút " + (left % 60) + " giây."
-                    + "\n\nNhập mã này trên màn hình khóa của con để mở máy."
-                    + (afterLock ? "\n\nMã mới sẽ tự đổi theo thời gian. Mở khóa bằng nút \"Mở khóa\"." : "");
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Mã khẩn cấp")
-                    .setMessage(text)
-                    .setPositiveButton("Đóng", null)
-                    .show();
-        } catch (Exception e) {
-            Toast.makeText(this, "Không tính được mã: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
+    // ---- Tab Thong bao ----
+
+    private void renderNotice() {
+        pageBox.removeAllViews();
+        pageBox.addView(sectionLabel("Thông báo trên điện thoại này"));
+        LinearLayout c = card(0);
+        LinearLayout row = hbox();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout tx = vbox();
+        tx.setLayoutParams(weighted(1f));
+        tx.addView(title("Báo khi con xin thêm giờ"));
+        tx.addView(muted("Và khi máy con cài game mới"));
+        row.addView(tx);
+        final Switch sw = new Switch(this);
+        sw.setChecked(isWatching());
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                prefs().edit().putBoolean("watching", on).apply();
+                if (on) {
+                    startService(new Intent(MainActivity.this, WatchService.class));
+                } else {
+                    stopService(new Intent(MainActivity.this, WatchService.class));
+                }
+            }
+        });
+        row.addView(sw);
+        c.addView(row);
+        c.addView(muted("Khi bật, ứng dụng chạy nền và báo khi máy con bật, tắt, hết giờ dùng hoặc xin thêm giờ."));
+        pageBox.addView(c);
     }
 
-    private TextView line(String text) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(14);
-        t.setTextColor(Theme.text(this));
-        t.setPadding(0, dp(2), 0, dp(2));
-        return t;
+    // ---- Tab Cai dat ----
+
+    private void renderSettings() {
+        pageBox.removeAllViews();
+
+        pageBox.addView(sectionLabel("Gỡ cài đặt máy con"));
+        LinearLayout uc = card(0);
+        uc.addView(muted("Trẻ cần mã 6 số đang hiện và khóa gỡ để gỡ phần mềm. Mã đổi mỗi 30 giây."));
+        codeView = text("------", 36, Theme.PRIMARY, true);
+        codeView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        codeView.setGravity(Gravity.CENTER);
+        codeView.setPadding(0, dp(10), 0, dp(2));
+        uc.addView(codeView);
+        countdownView = muted("");
+        countdownView.setGravity(Gravity.CENTER);
+        uc.addView(countdownView);
+        TextView kl = muted("Khóa gỡ cài đặt");
+        kl.setGravity(Gravity.CENTER);
+        kl.setPadding(0, dp(10), 0, 0);
+        uc.addView(kl);
+        uninstallKeyView = text("", 20, Theme.text(this), true);
+        uninstallKeyView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        uninstallKeyView.setGravity(Gravity.CENTER);
+        uninstallKeyView.setPadding(0, dp(4), 0, dp(4));
+        uc.addView(uninstallKeyView);
+        pageBox.addView(uc);
+
+        pageBox.addView(sectionLabel("Ghép điện thoại"));
+        LinearLayout pc = card(0);
+        pc.addView(muted("Mở trang Phụ huynh trên máy con và quét mã QR để ghép. Không cần nhập gì."));
+        pc.addView(actionButton("Quét QR để ghép máy", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+            @Override
+            public void run() {
+                startActivityForResult(new Intent(MainActivity.this, QrScanActivity.class), REQ_QR);
+            }
+        })), matchWrapView(12));
+        pageBox.addView(pc);
+
+        pageBox.addView(sectionLabel("Kết nối nâng cao"));
+        LinearLayout ec = card(0);
+        final TextView toggle = title("Cài đặt kết nối ▾");
+        ec.addView(muted("Chỉ cần khi ghép thủ công. Thông thường quét QR là đủ."));
+        ec.addView(toggle);
+        connectionBox = vbox();
+        connectionBox.setVisibility(View.GONE);
+        secretInput = field(connectionBox, "Khóa TOTP (dán từ máy con)", "Dán khóa TOTP",
+                prefs().getString(KEY_SECRET, ""), false);
+        uninstallKeyInput = field(connectionBox, "Khóa gỡ cài đặt (8 ký tự)", "XXXX-XXXX",
+                prefs().getString(KEY_UNINSTALL, ""), false);
+        relayInput = field(connectionBox, "Địa chỉ relay", DEFAULT_RELAY,
+                prefs().getString(KEY_RELAY, DEFAULT_RELAY), false);
+        tokenInput = field(connectionBox, "Token phụ huynh", "Token",
+                prefs().getString(KEY_TOKEN, ""), true);
+        connectionBox.addView(actionButton("Lưu kết nối", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+            @Override
+            public void run() {
+                saveConnection();
+            }
+        })), matchWrapView(12));
+        ec.addView(connectionBox);
+        toggle.setOnClickListener(on(new Action() {
+            @Override
+            public void run() {
+                boolean show = connectionBox.getVisibility() != View.VISIBLE;
+                connectionBox.setVisibility(show ? View.VISIBLE : View.GONE);
+                toggle.setText(show ? "Cài đặt kết nối ▴" : "Cài đặt kết nối ▾");
+            }
+        }));
+        pageBox.addView(ec);
+
+        pageBox.addView(sectionLabel("Phiên bản"));
+        LinearLayout vc = card(0);
+        vc.addView(title("Phiên bản " + versionName()));
+        vc.addView(muted("Ứng dụng tự kiểm tra bản mới khi mở. Có thể kiểm tra thủ công bên dưới."));
+        vc.addView(actionButton("Kiểm tra cập nhật", Theme.PRIMARY, Theme.PRIMARY, true, on(new Action() {
+            @Override
+            public void run() {
+                UpdateChecker.check(MainActivity.this, true);
+            }
+        })), matchWrapView(12));
+        pageBox.addView(vc);
+
+        refreshCode();
     }
 
-    private static String timeOf(long ms) {
-        return new java.text.SimpleDateFormat("HH:mm dd/MM", java.util.Locale.US).format(new java.util.Date(ms));
+    private LinearLayout.LayoutParams matchWrapView(int top) {
+        return matchWrap(top);
     }
 
-    /** Hai o thong ke canh nhau, moi o hai dong. */
-    private LinearLayout tile(String[] left, String[] right) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setLayoutParams(matchWrap(12));
-        row.addView(statTile(left));
-        View gap = new View(this);
-        gap.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
-        row.addView(gap);
-        row.addView(statTile(right));
-        return row;
+    private EditText field(LinearLayout parent, String label, String hint, String value, boolean password) {
+        TextView l = muted(label);
+        l.setPadding(0, dp(10), 0, dp(4));
+        parent.addView(l);
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setTextColor(Theme.text(this));
+        e.setHintTextColor(Theme.muted(this));
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        e.setBackground(Theme.outlined(Theme.muted(this), 12, this));
+        e.setInputType(password
+                ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                : InputType.TYPE_CLASS_TEXT);
+        e.setText(value);
+        parent.addView(e);
+        return e;
     }
 
-    private LinearLayout statTile(String[] parts) {
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setBackground(Theme.rounded(Theme.card(this), 16, this));
-        t.setPadding(dp(14), dp(14), dp(14), dp(14));
-        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView a = muted(parts[0]);
-        a.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView b = title(parts[1]);
-        b.setTextSize(16);
-        TextView c = muted(parts[2]);
-        t.addView(a);
-        t.addView(b);
-        t.addView(c);
-        return t;
+    private void saveConnection() {
+        prefs().edit()
+                .putString(KEY_SECRET, secretInput.getText().toString().trim())
+                .putString(KEY_UNINSTALL, uninstallKeyInput.getText().toString().trim().toUpperCase(Locale.ROOT))
+                .putString(KEY_RELAY, relayInput.getText().toString().trim())
+                .putString(KEY_TOKEN, tokenInput.getText().toString().trim())
+                .apply();
+        refreshCode();
+        lastLoad = 0;
+        loadDevices(true);
+        Toast.makeText(this, "Đã lưu", Toast.LENGTH_SHORT).show();
     }
 }
