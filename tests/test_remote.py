@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -114,6 +115,34 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual([c["type"] for c in commands], ["grant_minutes"])
         after = client.sync({"date": "2026-11-04"}, [commands[0]["id"]])
         self.assertEqual(after, [])
+
+
+
+class TotpEndpointsTest(unittest.TestCase):
+    def _client(self):
+        return R.Remote("https://relay.test", "dev-1", "sec")
+
+    def test_emergency_code_uses_get_and_checks_format(self):
+        with mock.patch.object(R, "_request", return_value={"code": "12345678"}) as req:
+            self.assertEqual(self._client().emergency_code(), "12345678")
+            self.assertEqual(req.call_args.kwargs.get("method") or req.call_args.args[-1], "GET")
+        with mock.patch.object(R, "_request", return_value={"code": "12"}):
+            with self.assertRaises(R.RemoteError):
+                self._client().emergency_code()
+
+    def test_totp_status(self):
+        with mock.patch.object(R, "_request", return_value={"has_totp": True}):
+            self.assertTrue(self._client().totp_status())
+
+    def test_verify_uninstall_maps_403_to_false_and_429_to_error(self):
+        with mock.patch.object(R, "_request", side_effect=R.RemoteError("HTTP 403", status=403)):
+            self.assertFalse(self._client().verify_uninstall("123456"))
+        with mock.patch.object(R, "_request", side_effect=R.RemoteError("HTTP 429", status=429)):
+            with self.assertRaises(R.RemoteError) as cm:
+                self._client().verify_uninstall("123456")
+            self.assertEqual(cm.exception.status, 429)
+        with mock.patch.object(R, "_request", return_value={"ok": True}):
+            self.assertTrue(self._client().verify_uninstall("123456"))
 
 
 if __name__ == "__main__":

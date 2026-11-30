@@ -1,17 +1,17 @@
 """Ma QR de ghep app phu huynh Android.
 
-Noi dung QR la JSON gom: dia chi relay, ma ghep 8 so (dung 1 lan), khoa TOTP, khoa go cai dat.
+Noi dung QR la JSON gom: dia chi relay, ma ghep 8 so (dung 1 lan), khoa go cai dat.
+Khoa TOTP KHONG nam trong QR: relay tao va tra ve cho app khi ghep, nen may con khong giu khoa.
 Noi dung khong gui qua relay; chi ma ghep duoc relay kiem tra va doi lay token phu huynh.
 """
 import json
 
 PAYLOAD_VERSION = 1
-PAYLOAD_KEYS = ("relay", "code", "totp", "uk")
+PAYLOAD_KEYS = ("relay", "code", "uk")
 
 
-def build_payload(relay: str, code: str, totp_secret: str, uninstall_key: str) -> str:
-    return json.dumps({"v": PAYLOAD_VERSION, "relay": relay, "code": code,
-                       "totp": totp_secret, "uk": uninstall_key},
+def build_payload(relay: str, code: str, uninstall_key: str) -> str:
+    return json.dumps({"v": PAYLOAD_VERSION, "relay": relay, "code": code, "uk": uninstall_key},
                       separators=(",", ":"), ensure_ascii=False)
 
 

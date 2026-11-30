@@ -40,12 +40,13 @@ class TotpTest(unittest.TestCase):
 
 
 class DeviceTest(unittest.TestCase):
-    def test_ensure_device_keeps_existing_secret(self):
+    def test_ensure_device_keeps_existing_key(self):
         with tempfile.TemporaryDirectory() as d:
             first = D.ensure_device(d, "May con 1")
             second = D.ensure_device(d, "ten khac")
-            self.assertEqual(first["secret"], second["secret"])
+            self.assertEqual(first["uninstall_key"], second["uninstall_key"])
             self.assertEqual(second["name"], "May con 1")
+            self.assertNotIn("secret", second)  # may con khong giu khoa TOTP
 
     def test_pairing_code_single_use_and_expires(self):
         p = D.Pairing()
@@ -62,13 +63,6 @@ class DeviceTest(unittest.TestCase):
         wrong = "000000" if code != "000000" else "111111"
         self.assertFalse(p.consume(wrong, now=1))
 
-    def test_uninstall_requires_current_totp(self):
-        secret = T.new_secret()
-        now = 5_000_000
-        self.assertTrue(D.uninstall_allowed(secret, T.code_at(secret, now), now))
-        wrong = "000000" if T.code_at(secret, now) != "000000" else "111111"
-        self.assertFalse(D.uninstall_allowed(secret, wrong, now))
-        self.assertFalse(D.uninstall_allowed("", "123456", now))
 
 
 class GameQuotaTest(unittest.TestCase):
@@ -111,18 +105,75 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class FakeClient:
+    """Gia lap relay: chi tra loi xac minh ma go cai dat va trang thai TOTP."""
+
+    def __init__(self, ok=True, has_totp=True, error=None):
+        self.ok = ok
+        self.has_totp = has_totp
+        self.error = error
+        self.codes = []
+
+    def verify_uninstall(self, code):
+        self.codes.append(code)
+        if self.error:
+            raise self.error
+        return self.ok
+
+    def totp_status(self):
+        if self.error:
+            raise self.error
+        return self.has_totp
+
+
 class CheckUninstallTest(unittest.TestCase):
     def test_fails_closed_without_device(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertFalse(D.check_uninstall(d, "123456"))
+            self.assertFalse(D.check_uninstall(d, "123456", FakeClient()))
 
-    def test_accepts_only_current_code(self):
+    def test_fails_closed_without_relay(self):
         with tempfile.TemporaryDirectory() as d:
-            dev = D.ensure_device(d, "May con")
-            now = 7_000_000
-            self.assertTrue(D.check_uninstall(d, T.code_at(dev["secret"], now), now))
-            wrong = "000000" if T.code_at(dev["secret"], now) != "000000" else "111111"
-            self.assertFalse(D.check_uninstall(d, wrong, now))
+            D.ensure_device(d, "May con")
+            with mock.patch.object(D.R, "client_from_config", return_value=None):
+                self.assertFalse(D.check_uninstall(d, "123456"))
+
+    def test_delegates_to_relay(self):
+        with tempfile.TemporaryDirectory() as d:
+            D.ensure_device(d, "May con")
+            client = FakeClient(ok=True)
+            self.assertTrue(D.check_uninstall(d, " 123456 ", client))
+            self.assertEqual(client.codes, ["123456"])
+            self.assertFalse(D.check_uninstall(d, "123456", FakeClient(ok=False)))
+
+    def test_relay_error_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            D.ensure_device(d, "May con")
+            err = D.R.RemoteError("HTTP 429", status=429)
+            self.assertFalse(D.check_uninstall(d, "123456", FakeClient(error=err)))
+
+
+class MigrateTotpTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        with open(os.path.join(self.tmp, D.DEVICE_FILE), "w", encoding="utf-8") as f:
+            json.dump({"name": "may", "uninstall_key": "ABCD-EFGH", "secret": "JBSWY3DPEHPK3PXP"}, f)
+
+    def _stored(self):
+        return D.load_device(self.tmp)
+
+    def test_removes_local_secret_once_relay_has_it(self):
+        self.assertTrue(D.migrate_totp(self.tmp, FakeClient(has_totp=True)))
+        self.assertNotIn("secret", self._stored())
+        self.assertEqual(self._stored()["uninstall_key"], "ABCD-EFGH")
+
+    def test_keeps_secret_when_relay_lacks_it(self):
+        self.assertFalse(D.migrate_totp(self.tmp, FakeClient(has_totp=False)))
+        self.assertIn("secret", self._stored())
+
+    def test_keeps_secret_on_network_error(self):
+        err = D.R.RemoteError("loi mang")
+        self.assertFalse(D.migrate_totp(self.tmp, FakeClient(error=err)))
+        self.assertIn("secret", self._stored())
 
 
 class UninstallKeyTest(unittest.TestCase):
@@ -133,19 +184,18 @@ class UninstallKeyTest(unittest.TestCase):
         key = D.new_uninstall_key()
         self.assertRegex(key, r"^[2-9A-HJ-KM-NP-Z]{4}-[2-9A-HJ-KM-NP-Z]{4}$")
 
-    def test_ensure_device_creates_key_and_keeps_secret(self):
+    def test_ensure_device_creates_key(self):
         dev = D.ensure_device(self.tmp, "may")
         self.assertTrue(dev["uninstall_key"])
         again = D.ensure_device(self.tmp, "may")
-        self.assertEqual(dev["secret"], again["secret"])
         self.assertEqual(dev["uninstall_key"], again["uninstall_key"])
 
-    def test_old_device_file_gets_key_without_changing_secret(self):
+    def test_old_device_file_gets_key_and_keeps_existing_fields(self):
         with open(os.path.join(self.tmp, D.DEVICE_FILE), "w", encoding="utf-8") as f:
-            json.dump({"name": "may", "secret": "ABCDEFGHIJKLMNOP"}, f)
+            json.dump({"name": "may"}, f)
         dev = D.ensure_device(self.tmp, "may")
-        self.assertEqual(dev["secret"], "ABCDEFGHIJKLMNOP")
         self.assertTrue(dev["uninstall_key"])
+        self.assertEqual(dev["name"], "may")
 
     def test_check_key_accepts_normalised_input_only(self):
         dev = D.ensure_device(self.tmp, "may")
@@ -157,3 +207,7 @@ class UninstallKeyTest(unittest.TestCase):
 
     def test_no_device_file_refuses(self):
         self.assertFalse(D.check_uninstall_key(self.tmp, "ABCD-EFGH"))
+
+
+if __name__ == "__main__":
+    unittest.main()

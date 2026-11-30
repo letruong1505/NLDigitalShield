@@ -1,14 +1,18 @@
 """Lien ket may con voi dien thoai phu huynh va khoa go cai dat.
 
 - Ma lien ket: 6 so, dung 1 lan, het han sau 10 phut. Hien tren may con de phu huynh nhap.
-- Khoa go: TOTP (xem totp.py). Chi kiem tra tren may con; khong gui ma di dau.
+- Khoa go: gom khoa go rieng (8 ky tu, luu tren may) va ma TOTP 6 so.
+  Khoa TOTP nam tren relay va app phu huynh, may con KHONG giu. Ma duoc xac minh tren relay
+  (co gioi han so lan thu sai), nen go cai dat can mang.
+- May cu con khoa TOTP trong device.json: phu huynh dong bo khoa len relay (qua app), sau do
+  migrate_totp() xoa khoa khoi may.
 """
 import json
 import os
 import secrets
 import time
 
-from . import totp
+from . import remote as R
 
 DEVICE_FILE = "device.json"  # nam trong PROTECTED_FILES (chi Administrator doc duoc)
 PAIR_TTL_SECONDS = 600
@@ -20,9 +24,7 @@ def load_device(data_dir: str):
             data = json.load(f)
     except (OSError, ValueError):
         return None
-    if not data.get("secret"):
-        return None
-    return data
+    return data if isinstance(data, dict) else None
 
 
 # Khoa go rieng 8 ky tu (bo cac ky tu de nham: 0/O, 1/I/L). Tre phai nhap khoa nay truoc khi nhap TOTP.
@@ -48,17 +50,14 @@ def _save(data_dir: str, data: dict) -> None:
 
 
 def ensure_device(data_dir: str, name: str) -> dict:
-    """Tao khoa go neu chua co. Khoa cu duoc giu nguyen de khong mat lien ket.
-
-    May cai tu ban cu chua co khoa go rieng: them vao, khong doi khoa TOTP.
-    """
+    """Tao khoa go rieng neu chua co. Khoa cu duoc giu nguyen de khong mat lien ket."""
     existing = load_device(data_dir)
     if existing:
         if not existing.get("uninstall_key"):
             existing["uninstall_key"] = new_uninstall_key()
             _save(data_dir, existing)
         return existing
-    data = {"name": name, "secret": totp.new_secret(), "uninstall_key": new_uninstall_key()}
+    data = {"name": name, "uninstall_key": new_uninstall_key()}
     _save(data_dir, data)
     return data
 
@@ -96,16 +95,35 @@ class Pairing:
         return ok
 
 
-def uninstall_allowed(secret: str, code: str, now: float = None) -> bool:
-    """Chi cho go cai dat khi nhap dung ma hien tren app phu huynh."""
-    if not secret:
+def check_uninstall(data_dir: str, code: str, client=None) -> bool:
+    """Buoc 2 de go: ma TOTP, xac minh tren relay. Thieu device.json hoac chua ghep thi KHONG cho go."""
+    if not load_device(data_dir):
         return False
-    return totp.verify(secret, code, now)
+    client = client or R.client_from_config(data_dir)
+    if client is None:
+        return False
+    try:
+        return client.verify_uninstall((code or "").strip())
+    except R.RemoteError:
+        return False
 
 
-def check_uninstall(data_dir: str, code: str, now: float = None) -> bool:
-    """Buoc 2 de go: ma TOTP. Dung cho lenh check-uninstall. Thieu device.json thi KHONG cho go."""
+def migrate_totp(data_dir: str, client=None) -> bool:
+    """May cu con khoa TOTP trong device.json. Khi relay da co khoa, xoa khoa khoi may.
+
+    Tra ve True neu da xoa. Loi mang thi giu nguyen de thu lai lan sau.
+    """
     dev = load_device(data_dir)
-    if not dev:
+    if not dev or "secret" not in dev:
         return False
-    return uninstall_allowed(dev["secret"], code, now)
+    client = client or R.client_from_config(data_dir)
+    if client is None:
+        return False
+    try:
+        if not client.totp_status():
+            return False
+    except R.RemoteError:
+        return False
+    dev.pop("secret", None)
+    _save(data_dir, dev)
+    return True

@@ -278,7 +278,8 @@ class App(ctk.CTk):
         if not code:
             return
         if not D.check_uninstall(self.base, code):
-            messagebox.showerror("Gỡ cài đặt", "Mã 6 số không đúng hoặc đã hết hạn.")
+            messagebox.showerror("Gỡ cài đặt", "Mã 6 số không đúng, đã hết hạn, hoặc máy chưa có mạng "
+                                               "để kiểm tra. Nếu nhập sai nhiều lần, thử lại sau 10 phút.")
             return
         try:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -318,9 +319,8 @@ class App(ctk.CTk):
                     muted=True)
         ctk.CTkLabel(key_card, text=dev.get("uninstall_key", ""), font=ctk.CTkFont(size=22, weight="bold"),
                      text_color=ACCENT).pack(anchor="w", padx=12, pady=(0, 10))
-        self._label(key_card, "Khóa TOTP (dán vào app phụ huynh Android, ô 'Khóa bí mật'):", muted=True)
-        ctk.CTkLabel(key_card, text=dev.get("secret", ""), font=ctk.CTkFont(family="Courier", size=13),
-                     text_color=ACCENT, wraplength=640, justify="left").pack(anchor="w", padx=12, pady=(0, 12))
+        self._label(key_card, "Mã 6 số để gỡ được tạo trên relay, không lưu trên máy này. Cần có mạng khi gỡ.",
+                    muted=True)
 
         em_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
         em_card.pack(fill="x", pady=(0, 12))
@@ -363,7 +363,7 @@ class App(ctk.CTk):
                 return
             try:
                 pair = R.Remote(rc["url"], rc["device_id"], rc["secret"]).create_pair_code()
-                payload = P.build_payload(rc["url"], pair["code"], dev["secret"], dev["uninstall_key"])
+                payload = P.build_payload(rc["url"], pair["code"], dev["uninstall_key"])
                 pil = P.make_qr_image(payload)
             except (R.RemoteError, OSError, ValueError, KeyError) as ex:
                 qr_msg.configure(text=f"Không tạo được mã QR: {ex}", text_color=ERR)

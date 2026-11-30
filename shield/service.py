@@ -38,24 +38,32 @@ def setup_logging(data_dir: str) -> None:
     )
 
 
+def _relay_code_fn(data_dir):
+    """Ham lay ma khan cap 8 so tu relay (khoa TOTP nam tren server). Loi thi tra ve None."""
+    def fetch(now):
+        client = R.client_from_config(data_dir)
+        if client is None:
+            return None
+        try:
+            return client.emergency_code()
+        except R.RemoteError as e:
+            logging.warning("Khong lay duoc ma khan cap: %s", e)
+            return None
+    return fetch
+
+
 def _emergency_handlers(data_dir):
-    dev = DV.load_device(data_dir)
-    if not dev:
-        return {}
-    secret = dev["secret"]
     return {
-        "emergency_lock": lambda: EM.start(data_dir, secret, time.time(), W.lock_screen),
+        "emergency_lock": lambda: EM.start(data_dir, _relay_code_fn(data_dir), time.time(), W.lock_screen),
         "emergency_unlock": lambda: EM.stop(data_dir),
     }
 
 
 def _emergency_tick(data_dir):
-    dev = DV.load_device(data_dir)
-    if dev:
-        try:
-            EM.rotate(data_dir, dev["secret"], time.time())
-        except Exception:
-            logging.exception("Doi ma khan cap that bai")
+    try:
+        EM.rotate(data_dir, _relay_code_fn(data_dir), time.time())
+    except Exception:
+        logging.exception("Doi ma khan cap that bai")
 
 
 def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
@@ -78,6 +86,10 @@ def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
         new_acks = R.apply_commands(commands, state, usage, today, W.lock_screen, logging.info,
                                     handlers=_emergency_handlers(data_dir))
         R.save_state(state_path, state)
+        try:
+            DV.migrate_totp(data_dir, client)  # may cu: xoa khoa TOTP khoi may sau khi relay da co
+        except Exception:
+            logging.exception("Chuyen khoa TOTP len relay that bai")
         return new_acks
     except R.RemoteError as e:
         logging.warning("Khong dong bo duoc voi relay: %s", e)

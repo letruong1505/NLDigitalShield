@@ -4,6 +4,7 @@ Chi gui trang thai tong quat (da dung bao nhieu phut, dang khoa hay khong).
 Khong gui lich su web, tu khoa tim kiem hay anh man hinh.
 """
 import json
+import os
 import secrets
 import urllib.error
 import urllib.request
@@ -17,26 +18,28 @@ MAX_MINUTES = 240
 
 
 class RemoteError(Exception):
-    pass
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
 
 
 def new_device_credentials() -> dict:
     return {"device_id": "dev-" + uuid.uuid4().hex[:12], "secret": secrets.token_urlsafe(32)}
 
 
-def _request(url: str, body: dict, headers: dict) -> dict:
-    data = json.dumps(body).encode("utf-8")
+def _request(url: str, body: dict = None, headers: dict = None, method: str = "POST") -> dict:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(
         url,
         data=data,
-        method="POST",
-        headers={"content-type": "application/json", "user-agent": "NamLinhShield/1.1", **headers},
+        method=method,
+        headers={"content-type": "application/json", "user-agent": "NamLinhShield/1.1", **(headers or {})},
     )
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             return json.loads(resp.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
-        raise RemoteError(f"HTTP {e.code}") from e
+        raise RemoteError(f"HTTP {e.code}", status=e.code) from e
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise RemoteError(str(e)) from e
 
@@ -71,6 +74,33 @@ class Remote:
         """Xin ma ghep 8 so de app phu huynh quet QR (dung 1 lan, het han sau 10 phut)."""
         return _request(self.base_url + "/api/device/pair-code", {}, self._headers())
 
+    # ---- Khoa TOTP nam tren relay: may con chi hoi, khong bao gio nhan khoa ----
+
+    def totp_status(self) -> bool:
+        """Relay da co khoa TOTP cho may nay chua."""
+        resp = _request(self.base_url + "/api/device/totp-status", None, self._headers(), method="GET")
+        return bool(resp.get("has_totp"))
+
+    def emergency_code(self) -> str:
+        """Ma khan cap 8 so hien tai (doi moi 5 phut). Loi mang thi nem RemoteError."""
+        resp = _request(self.base_url + "/api/device/emergency-code", None, self._headers(), method="GET")
+        code = str(resp.get("code", ""))
+        if len(code) != 8 or not code.isdigit():
+            raise RemoteError("ma khan cap khong hop le")
+        return code
+
+    def verify_uninstall(self, code: str) -> bool:
+        """Xac minh ma 6 so go cai dat. Sai thi False; bi khoa tam thoi thi nem RemoteError."""
+        try:
+            resp = _request(self.base_url + "/api/device/verify-uninstall", {"code": code}, self._headers())
+        except RemoteError as e:
+            if e.status == 403:
+                return False
+            if e.status == 429:
+                raise RemoteError("Nhập sai nhiều lần. Thử lại sau vài phút.", status=429) from e
+            raise
+        return bool(resp.get("ok"))
+
     def request_minutes(self, minutes: int) -> dict:
         if not (1 <= minutes <= MAX_MINUTES):
             raise ValueError(f"So phut phai tu 1 den {MAX_MINUTES}")
@@ -83,6 +113,14 @@ def load_config(path: str):
             return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+def client_from_config(data_dir: str):
+    """Tao Remote tu remote.json trong thu muc du lieu. Chua ghep thi tra ve None."""
+    rc = load_config(os.path.join(data_dir, CONFIG_FILE))
+    if not rc or not rc.get("url") or not rc.get("device_id") or not rc.get("secret"):
+        return None
+    return Remote(rc["url"], rc["device_id"], rc["secret"])
 
 
 def save_config(path: str, data: dict) -> None:

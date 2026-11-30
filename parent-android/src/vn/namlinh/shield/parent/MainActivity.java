@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private static final String KEY_RELAY = "relay_url";
     private static final String KEY_TOKEN = "parent_token";
     private static final String KEY_UNINSTALL = "uninstall_key";
+    private static final String KEY_PAIRED_DEVICE = "paired_device_id";
     /** Relay mac dinh, phu huynh khong can nhap. */
     static final String DEFAULT_RELAY = "https://namlinh-shield-relay.namlinh.workers.dev";
     private static final int MAX_GAME_LINES = 30;
@@ -76,7 +77,6 @@ public class MainActivity extends Activity {
     private TextView countdownView;
     private TextView uninstallKeyView;
     private LinearLayout connectionBox;
-    private EditText secretInput;
     private EditText uninstallKeyInput;
     private EditText relayInput;
     private EditText tokenInput;
@@ -382,7 +382,6 @@ public class MainActivity extends Activity {
         countdownView = null;
         uninstallKeyView = null;
         connectionBox = null;
-        secretInput = null;
         uninstallKeyInput = null;
         relayInput = null;
         tokenInput = null;
@@ -455,7 +454,7 @@ public class MainActivity extends Activity {
     private void showEmergencySheet(final String deviceId, String deviceName) {
         final String secret = prefs().getString(KEY_SECRET, "");
         if (secret.isEmpty()) {
-            Toast.makeText(this, "Chưa có khóa bí mật. Hãy ghép máy lại.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Chưa có khóa bí mật. Hãy ghép lại điện thoại bằng QR.", Toast.LENGTH_LONG).show();
             return;
         }
         final Dialog dlg = new Dialog(this);
@@ -608,14 +607,12 @@ public class MainActivity extends Activity {
         }
         final String relay = data.optString("relay");
         final String code = data.optString("code");
-        final String totp = data.optString("totp");
         final String uk = data.optString("uk");
-        if (relay.isEmpty() || code.isEmpty() || totp.isEmpty() || uk.isEmpty()) {
+        if (relay.isEmpty() || code.isEmpty() || uk.isEmpty()) {
             Toast.makeText(this, "Mã QR thiếu thông tin", Toast.LENGTH_LONG).show();
             return;
         }
         prefs().edit()
-                .putString(KEY_SECRET, totp)
                 .putString(KEY_UNINSTALL, uk.toUpperCase(Locale.ROOT))
                 .putString(KEY_RELAY, relay)
                 .apply();
@@ -629,9 +626,16 @@ public class MainActivity extends Activity {
                     JSONObject body = new JSONObject();
                     body.put("code", code);
                     String resp = RelayClient.post(relay, "", "/api/parent/pair", body.toString());
-                    String token = new JSONObject(resp).optString("token");
+                    JSONObject out = new JSONObject(resp);
+                    String token = out.optString("token");
                     if (token.isEmpty()) throw new IllegalStateException("relay không cấp token");
-                    prefs().edit().putString(KEY_TOKEN, token).apply();
+                    // Khoa TOTP do relay tao khi ghep; phone giu de tinh ma go cai dat va ma khan cap.
+                    String totp = out.optString("totp");
+                    prefs().edit()
+                            .putString(KEY_TOKEN, token)
+                            .putString(KEY_PAIRED_DEVICE, out.optString("device_id"))
+                            .putString(KEY_SECRET, totp.isEmpty() ? prefs().getString(KEY_SECRET, "") : totp)
+                            .apply();
                     message = "Đã ghép điện thoại. Có thể bắt đầu theo dõi.";
                 } catch (Exception e) {
                     message = "Ghép thất bại: " + e.getMessage() + ". Tạo mã QR mới trên máy con.";
@@ -673,6 +677,7 @@ public class MainActivity extends Activity {
                 final String json;
                 try {
                     json = RelayClient.get(relay, token, "/api/parent/devices");
+                    syncTotpToRelay(relay, token, json);
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         @Override
@@ -692,6 +697,34 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /**
+     * May ghep truoc khi relay nhan khoa TOTP thi relay chua co khoa. Phone day khoa cua may dang ghep
+     * len relay mot lan (khoa nay da nam tren phone). Loi mang thi bo qua, lan sau thu lai.
+     */
+    private void syncTotpToRelay(String relay, String token, String json) {
+        String secret = prefs().getString(KEY_SECRET, "");
+        if (secret.isEmpty()) return;
+        try {
+            JSONArray arr = new JSONObject(json).optJSONArray("devices");
+            if (arr == null) return;
+            String target = prefs().getString(KEY_PAIRED_DEVICE, "");
+            if (target.isEmpty() && arr.length() == 1) target = arr.getJSONObject(0).optString("id");
+            if (target.isEmpty()) return;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject d = arr.optJSONObject(i);
+                if (d == null || !target.equals(d.optString("id"))) continue;
+                if (d.optBoolean("has_totp", true)) return;
+                JSONObject body = new JSONObject();
+                body.put("device_id", target);
+                body.put("totp", secret);
+                RelayClient.post(relay, token, "/api/parent/totp-sync", body.toString());
+                return;
+            }
+        } catch (Exception ignored) {
+            // Mang loi: thu lai o lan tai sau.
+        }
     }
 
     private void renderCurrent() {
@@ -1086,8 +1119,6 @@ public class MainActivity extends Activity {
         ec.addView(toggle);
         connectionBox = vbox();
         connectionBox.setVisibility(View.GONE);
-        secretInput = field(connectionBox, "Khóa TOTP (dán từ máy con)", "Dán khóa TOTP",
-                prefs().getString(KEY_SECRET, ""), false);
         uninstallKeyInput = field(connectionBox, "Khóa gỡ cài đặt (8 ký tự)", "XXXX-XXXX",
                 prefs().getString(KEY_UNINSTALL, ""), false);
         relayInput = field(connectionBox, "Địa chỉ relay", DEFAULT_RELAY,
@@ -1151,7 +1182,6 @@ public class MainActivity extends Activity {
 
     private void saveConnection() {
         prefs().edit()
-                .putString(KEY_SECRET, secretInput.getText().toString().trim())
                 .putString(KEY_UNINSTALL, uninstallKeyInput.getText().toString().trim().toUpperCase(Locale.ROOT))
                 .putString(KEY_RELAY, relayInput.getText().toString().trim())
                 .putString(KEY_TOKEN, tokenInput.getText().toString().trim())

@@ -1,8 +1,8 @@
 """Khoa khan cap: doi mat khau Windows cua tai khoan con thanh ma 8 so, ma doi moi 5 phut.
 
 - Mat khau goc do phu huynh nhap tren may (tab Phu huynh) va luu bang DPAPI.
-- Ma khan cap tinh tu khoa TOTP (ca may con va app phu huynh deu tinh ra cung ma),
-  nen khong can gui ma qua relay.
+- Ma khan cap lay tu relay (relay tinh tu khoa TOTP luu tren server). May con KHONG giu khoa TOTP,
+  nen ma chi co khi may co mang. Ma doi moi 5 phut; may chi goi relay khi sang cua so moi.
 - Dung NetUserChangePassword (khong can quyen admin, chi can mat khau cu).
 Chi chay tren Windows.
 """
@@ -31,6 +31,10 @@ def emergency_code(secret: str, t: float) -> str:
     offset = digest[-1] & 0x0F
     value = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
     return str(value % (10 ** DIGITS)).zfill(DIGITS)
+
+
+def window_index(t: float) -> int:
+    return int(t // WINDOW_SECONDS)
 
 
 def seconds_left(t: float) -> int:
@@ -118,8 +122,11 @@ def has_password(data_dir: str) -> bool:
     return bool(load_state(data_dir).get("pw"))
 
 
-def start(data_dir: str, secret: str, now: float, lock_fn) -> bool:
-    """Khoa khan cap: doi mat khau sang ma hien tai roi khoa man hinh."""
+def start(data_dir: str, code_fn, now: float, lock_fn) -> bool:
+    """Khoa khan cap: doi mat khau sang ma hien tai roi khoa man hinh.
+
+    code_fn(now) tra ve ma 8 so tu relay, hoac None neu khong lay duoc (mat mang, chua co khoa).
+    """
     state = load_state(data_dir)
     if not state.get("pw") or not state.get("user"):
         logging.warning("Chua luu mat khau Windows cua con, bo qua khoa khan cap")
@@ -127,26 +134,35 @@ def start(data_dir: str, secret: str, now: float, lock_fn) -> bool:
     if state.get("active"):
         lock_fn()
         return True
-    code = emergency_code(secret, now)
+    code = code_fn(now)
+    if not code:
+        logging.warning("Khong lay duoc ma khan cap tu relay, khong khoa")
+        return False
     if not change_password(state["user"], stored_password(state), code):
         return False
-    state.update({"active": True, "code": code})
+    state.update({"active": True, "code": code, "window": window_index(now)})
     _save_state(data_dir, state)
     logging.info("Khoa khan cap: da doi mat khau theo ma")
     lock_fn()
     return True
 
 
-def rotate(data_dir: str, secret: str, now: float) -> None:
-    """Goi moi chu ky: neu da sang cua so 5 phut moi thi doi sang ma moi."""
+def rotate(data_dir: str, code_fn, now: float) -> None:
+    """Goi moi chu ky: chi khi sang cua so 5 phut moi thi lay ma va doi sang ma moi.
+
+    Neu lay ma hoac doi mat khau that bai, giu nguyen cua so cu de thu lai o chu ky sau.
+    """
     state = load_state(data_dir)
     if not state.get("active"):
         return
-    code = emergency_code(secret, now)
-    if code == state.get("code"):
+    win = window_index(now)
+    if state.get("window") == win:
+        return
+    code = code_fn(now)
+    if not code or code == state.get("code"):
         return
     if change_password(state["user"], state["code"], code):
-        state["code"] = code
+        state.update({"code": code, "window": win})
         _save_state(data_dir, state)
 
 

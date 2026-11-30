@@ -106,6 +106,80 @@ const DEVICE_ID_RE = /^dev-[a-f0-9]{12}$/;
 const MAX_MINUTES = 240;
 const PARENT_COMMANDS = new Set(["grant_minutes", "lock_now", "deny_request", "emergency_lock", "emergency_unlock"]);
 
+// Khoa TOTP do relay tao va chi giao cho app phu huynh. May con khong bao gio nhan khoa nay.
+const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const B32_RE = /^[A-Z2-7]{16,64}$/;
+const TOTP_STEP_S = 30;
+const TOTP_DIGITS = 6;
+const EMERGENCY_WINDOW_S = 300;
+const EMERGENCY_DIGITS = 8;
+const VERIFY_MAX_FAILS = 5;
+const VERIFY_LOCK_MS = 10 * 60 * 1000;
+
+function base32Encode(bytes) {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const b of bytes) {
+    value = ((value << 8) | b) & 0xffff;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+    value &= (1 << bits) - 1;
+  }
+  if (bits > 0) out += B32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function base32Decode(s) {
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const ch of s.toUpperCase().replace(/=+$/, "")) {
+    const i = B32_ALPHABET.indexOf(ch);
+    if (i < 0) throw new Error("base32 khong hop le");
+    value = ((value << 5) | i) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((value >>> bits) & 0xff);
+      value &= (1 << bits) - 1;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+async function hotp(secret, counter, digits) {
+  const key = await crypto.subtle.importKey(
+    "raw", base32Decode(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"],
+  );
+  const buf = new ArrayBuffer(8);
+  new DataView(buf).setBigUint64(0, BigInt(counter));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, buf));
+  const off = sig[sig.length - 1] & 0x0f;
+  const bin = ((sig[off] & 0x7f) << 24) | ((sig[off + 1] & 0xff) << 16)
+    | ((sig[off + 2] & 0xff) << 8) | (sig[off + 3] & 0xff);
+  return String(bin % 10 ** digits).padStart(digits, "0");
+}
+
+// Ma 6 so cua may ±1 chu ky (lech dong ho nho), khop voi shield/totp.py.
+async function verifyTotp(secret, code, nowMs) {
+  if (!/^[0-9]{6}$/.test(code)) return false;
+  const counter = Math.floor(nowMs / 1000 / TOTP_STEP_S);
+  let ok = false;
+  for (const drift of [-1, 0, 1]) {
+    if ((await hotp(secret, counter + drift, TOTP_DIGITS)) === code) ok = true;
+  }
+  return ok;
+}
+
+// Ma khan cap 8 so, cua so 5 phut, khop voi shield/emergency.py va Totp.emergencyCode.
+function emergencyAt(secret, nowMs) {
+  return hotp(secret, Math.floor(nowMs / 1000 / EMERGENCY_WINDOW_S), EMERGENCY_DIGITS);
+}
+
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
     status,
@@ -223,6 +297,7 @@ function publicDevice(id, dev) {
     last_seen: dev.last_seen,
     requests: dev.requests,
     commands: dev.commands,
+    has_totp: Boolean(dev.totp),
   };
 }
 
@@ -249,6 +324,8 @@ export default {
           commands: existing ? existing.commands : [],
           requests: existing ? existing.requests : [],
           created: existing ? existing.created : Date.now(),
+          totp: existing ? existing.totp : undefined,
+          verify: existing ? existing.verify : undefined,
         };
         await putDevice(env, b.device_id, dev);
         return json({ ok: true, device_id: b.device_id });
@@ -291,9 +368,74 @@ export default {
           return json({ error: "ma sai hoac da het han" }, 404);
         }
         await env.NLS_KV.delete("pair:" + code);
+        const dev = await getDevice(env, rec.device_id);
+        if (!dev) return json({ error: "khong tim thay may" }, 404);
+        if (!dev.totp) {
+          dev.totp = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+          await putDevice(env, rec.device_id, dev);
+        }
         const token = newParentToken();
         await env.NLS_KV.put("ptok:" + (await sha256hex(token)), JSON.stringify({ created: Date.now() }));
-        return json({ token, device_id: rec.device_id });
+        return json({ token, device_id: rec.device_id, totp: dev.totp });
+      }
+
+      // Phu huynh dong bo khoa TOTP cu cua may da ghep truoc ban nay (app giu khoa tu luc ghep QR).
+      if (m === "POST" && p === "/api/parent/totp-sync") {
+        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const b = await readJson(req);
+        const totp = String((b && b.totp) || "").toUpperCase();
+        if (!b || !DEVICE_ID_RE.test(b.device_id) || !B32_RE.test(totp)) {
+          return json({ error: "bad request" }, 400);
+        }
+        const dev = await getDevice(env, b.device_id);
+        if (!dev) return json({ error: "khong tim thay may" }, 404);
+        dev.totp = totp;
+        await putDevice(env, b.device_id, dev);
+        return json({ ok: true });
+      }
+
+      // May con hoi relay: da co khoa TOTP chua (de biet co the xoa khoa cu tren may).
+      if (m === "GET" && p === "/api/device/totp-status") {
+        const auth = await authDevice(req, env);
+        if (!auth) return json({ error: "unauthorized" }, 401);
+        return json({ has_totp: Boolean(auth.dev.totp) });
+      }
+
+      // May con lay ma khan cap hien tai (de dat mat khau Windows khi khoa khan cap).
+      if (m === "GET" && p === "/api/device/emergency-code") {
+        const auth = await authDevice(req, env);
+        if (!auth) return json({ error: "unauthorized" }, 401);
+        if (!auth.dev.totp) return json({ error: "chua co khoa" }, 409);
+        const now = Date.now();
+        const code = await emergencyAt(auth.dev.totp, now);
+        return json({ code, expires_in: EMERGENCY_WINDOW_S - (Math.floor(now / 1000) % EMERGENCY_WINDOW_S) });
+      }
+
+      // May con xin xac minh ma go cai dat. Co gioi han so lan thu sai.
+      if (m === "POST" && p === "/api/device/verify-uninstall") {
+        const auth = await authDevice(req, env);
+        if (!auth) return json({ error: "unauthorized" }, 401);
+        if (!auth.dev.totp) return json({ ok: false, error: "chua co khoa" }, 409);
+        const now = Date.now();
+        const v = auth.dev.verify || { fails: 0, until: 0 };
+        if (v.until > now) {
+          return json({ ok: false, error: "thu lai sau", retry_after: Math.ceil((v.until - now) / 1000) }, 429);
+        }
+        const b = await readJson(req);
+        const code = String((b && b.code) || "").trim();
+        const ok = await verifyTotp(auth.dev.totp, code, now);
+        if (ok) {
+          auth.dev.verify = { fails: 0, until: 0 };
+        } else {
+          v.fails = (v.fails || 0) + 1;
+          if (v.fails >= VERIFY_MAX_FAILS) {
+            v.fails = 0;
+            v.until = now + VERIFY_LOCK_MS;
+          }
+          auth.dev.verify = v;
+        }
+        await putDevice(env, auth.id, auth.dev);
+        return ok ? json({ ok: true }) : json({ ok: false }, 403);
       }
 
       // May con xin them gio.

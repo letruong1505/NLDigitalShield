@@ -202,3 +202,79 @@ test("lenh khan cap emergency_lock va emergency_unlock duoc chap nhan", async ()
     assert.equal(r.status, 200, type);
   }
 });
+
+// ---- Khoa TOTP tren relay (may con khong giu khoa) ----
+import { createHmac } from "node:crypto";
+
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function b32decode(s) {
+  let bits = 0, value = 0; const out = [];
+  for (const ch of s.toUpperCase()) {
+    value = ((value << 5) | B32.indexOf(ch)) & 0xffff; bits += 5;
+    if (bits >= 8) { bits -= 8; out.push((value >>> bits) & 0xff); value &= (1 << bits) - 1; }
+  }
+  return Buffer.from(out);
+}
+function nodeHotp(secret, counter, digits) {
+  const buf = Buffer.alloc(8); buf.writeBigUInt64BE(BigInt(counter));
+  const h = createHmac("sha1", b32decode(secret)).update(buf).digest();
+  const off = h[h.length - 1] & 0xf;
+  const bin = ((h[off] & 0x7f) << 24) | (h[off + 1] << 16) | (h[off + 2] << 8) | h[off + 3];
+  return String(bin % 10 ** digits).padStart(digits, "0");
+}
+function nowTotp(secret, drift = 0) {
+  return nodeHotp(secret, Math.floor(Date.now() / 1000 / 30) + drift, 6);
+}
+
+async function pairedEnv() {
+  const env = await setup();
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: SECRET });
+  const pair = await call(env, "POST", "/api/parent/pair", { body: { code: pc.data.code } });
+  return { env, token: pair.data.token, totp: pair.data.totp };
+}
+
+test("ghep QR: relay tao khoa TOTP, tra cho app; may con khong nhan duoc khoa", async () => {
+  const { env, totp } = await pairedEnv();
+  assert.match(totp, /^[A-Z2-7]{16,}$/);
+  const st = await call(env, "GET", "/api/device/totp-status", { device: DEV, secret: SECRET });
+  assert.deepEqual(st.data, { has_totp: true });
+  const list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(list.data.devices[0].has_totp, true);
+  assert.equal(JSON.stringify(list.data).includes(totp), false);
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(JSON.stringify(sync.data).includes(totp), false);
+});
+
+test("ma khan cap 8 so lay tu relay khop voi ma tinh tren app", async () => {
+  const { env, totp } = await pairedEnv();
+  const r = await call(env, "GET", "/api/device/emergency-code", { device: DEV, secret: SECRET });
+  assert.equal(r.status, 200);
+  assert.match(r.data.code, /^[0-9]{8}$/);
+  const expect = nodeHotp(totp, Math.floor(Date.now() / 1000 / 300), 8);
+  assert.equal(r.data.code, expect);
+  assert.ok(r.data.expires_in >= 1 && r.data.expires_in <= 300);
+});
+
+test("xac minh go cai dat: dung ma duoc, sai 5 lan thi bi khoa 10 phut", async () => {
+  const { env, totp } = await pairedEnv();
+  const good = await call(env, "POST", "/api/device/verify-uninstall", { device: DEV, secret: SECRET, body: { code: nowTotp(totp) } });
+  assert.equal(good.status, 200);
+  for (let i = 0; i < 5; i++) {
+    const bad = await call(env, "POST", "/api/device/verify-uninstall", { device: DEV, secret: SECRET, body: { code: "000000" } });
+    assert.equal(bad.status, 403);
+  }
+  const locked = await call(env, "POST", "/api/device/verify-uninstall", { device: DEV, secret: SECRET, body: { code: nowTotp(totp) } });
+  assert.equal(locked.status, 429);
+  assert.ok(locked.data.retry_after > 0);
+});
+
+test("dong bo khoa cu tu app: chi phu huynh moi gui duoc", async () => {
+  const env = await setup();
+  const totp = "JBSWY3DPEHPK3PXP";
+  const denied = await call(env, "POST", "/api/parent/totp-sync", { device: DEV, secret: SECRET, body: { device_id: DEV, totp } });
+  assert.equal(denied.status, 401);
+  const ok = await call(env, "POST", "/api/parent/totp-sync", { token: PARENT, body: { device_id: DEV, totp } });
+  assert.equal(ok.status, 200);
+  const st = await call(env, "GET", "/api/device/totp-status", { device: DEV, secret: SECRET });
+  assert.equal(st.data.has_totp, true);
+});
