@@ -194,3 +194,11 @@ test("ma ghep chi may con xac thuc moi tao duoc", async () => {
   const r = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: "x".repeat(43) });
   assert.equal(r.status, 401);
 });
+
+test("lenh khan cap emergency_lock va emergency_unlock duoc chap nhan", async () => {
+  const env = await setup();
+  for (const type of ["emergency_lock", "emergency_unlock"]) {
+    const r = await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type } });
+    assert.equal(r.status, 200, type);
+  }
+});
