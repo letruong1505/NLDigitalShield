@@ -3,6 +3,7 @@ import os
 import subprocess
 
 from . import blocklist
+from . import hostsfile
 from . import platform_win as W
 from . import policy
 
@@ -37,4 +38,6 @@ def apply_machine_policy(base: str, cfg: dict) -> int:
         raise PermissionError("Can chay bang quyen Administrator.")
     domains = blocklist.domains_for(cfg, base)
     policy.sync_machine(domains)
+    # File hosts: chan tat ca ten mien (khong gioi han 1000 nhu chinh sach trinh duyet).
+    hostsfile.apply(blocklist.domains_for(cfg, base, limit=10**9))
     return len(domains)
