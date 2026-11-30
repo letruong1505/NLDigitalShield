@@ -66,6 +66,6 @@ jobs:
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           PUB="https://pub-ccfe83f2b7834443814836e1985185b3.r2.dev/digitalshield-android"
           printf '{"versionCode":%s,"versionName":"%s","apk":"%s/%s","sha256":"%s"}' "$VC" "$VN" "$PUB" "$NAME" "$SHA" > latest.json
-          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-android/$NAME" --file "$APK" --remote
-          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-android/latest.json" --file latest.json --remote --content-type application/json
+          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-android/$NAME" --file "$APK"
+          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-android/latest.json" --file latest.json --content-type application/json
           echo "Da dang ban $VN ($VC) len R2"
