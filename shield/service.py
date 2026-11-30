@@ -171,6 +171,7 @@ def run(data_dir: str, once: bool = False) -> None:
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
     last_lock = 0.0
     last_remote = 0.0
+    last_status = None
     last_policy = 0.0
     pending_acks = []
     warned = False
@@ -185,6 +186,10 @@ def run(data_dir: str, once: bool = False) -> None:
             cfg = C.load(cfg_path)
             u = usage.today(today)
             status, remaining = rules.decide(now, cfg, u["seconds"], u["bonus_minutes"])
+            if status != last_status:
+                # Doi trang thai (vi du het gio): bao phu huynh ngay, khong doi chu ky 30 giay.
+                last_status = status
+                last_remote = 0.0
 
             if cfg["blocked_games"]:
                 for name in games.kill_blocked(cfg["blocked_games"]):

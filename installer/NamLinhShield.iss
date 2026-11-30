@@ -46,6 +46,8 @@ Filename: "{app}\NamLinhShield.exe"; Description: "Mo cai dat ban dau"; Flags: p
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM NamLinhShield.exe"; Flags: runhidden; RunOnceId: "StopAgent"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldUninstall"; Flags: runhidden; RunOnceId: "DropUninstallTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldWatch"; Flags: runhidden; RunOnceId: "DropWatchTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldLogon"; Flags: runhidden; RunOnceId: "DropLogonTask"
 
 [Code]
 function StopRunningAgent(): Boolean;
@@ -75,10 +77,29 @@ begin
   Result := '';
 end;
 
+// Tu chay lai agent: khi con dang nhap, moi phut kiem tra va khoi dong lai neu da dung.
+// Agent chi chay mot tien trinh (co khoa don), nen chay lap lai khong bi trung.
+procedure CreateWatchdogTasks();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\schtasks.exe'),
+       '/Create /F /TN NamLinhShieldWatch /SC MINUTE /MO 1 /IT /RL LIMITED ' +
+       '/TR "\"' + ExpandConstant('{app}\NamLinhShield.exe') + '\" run"',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\schtasks.exe'),
+       '/Create /F /TN NamLinhShieldLogon /SC ONLOGON /RL LIMITED ' +
+       '/TR "\"' + ExpandConstant('{app}\NamLinhShield.exe') + '\" run"',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
+  begin
     CreateUninstallTask();
+    CreateWatchdogTasks();
+  end;
 end;
 
 function InitializeUninstall(): Boolean;

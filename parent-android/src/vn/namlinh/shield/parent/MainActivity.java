@@ -349,6 +349,7 @@ public class MainActivity extends Activity {
         scroll.setBackgroundColor(Theme.bg(this));
         scroll.addView(root);
         setContentView(scroll);
+        UpdateChecker.check(this, false);
     }
 
     @Override
@@ -531,6 +532,8 @@ public class MainActivity extends Activity {
         if ("locked".equals(state)) return "Đã khóa";
         if ("warn".equals(state)) return "Sắp hết giờ";
         if ("ok".equals(state) || "active".equals(state)) return "Đang dùng được";
+        if ("limit_reached".equals(state)) return "Hết giờ dùng";
+        if ("outside_hours".equals(state)) return "Ngoài giờ cho phép";
         if (state == null || state.isEmpty()) return "Chưa rõ";
         return state;
     }
@@ -597,7 +600,7 @@ public class MainActivity extends Activity {
         if (online) {
             left.addView(big(stateLabel(state), stateColor(state)));
         } else {
-            left.addView(big("Máy đang tắt", Theme.muted(this)));
+            left.addView(big(stateLabel(state) + " (lần cuối)", Theme.muted(this)));
         }
         String cur = Devices.currentApp(d);
         if (online && !cur.isEmpty()) {

@@ -81,6 +81,7 @@ public class WatchService extends Service {
             prefs.edit().putStringSet(KEY_SEEN, current).apply();
             checkNewGames(prefs, json);
             checkOnline(prefs, json);
+            checkLimit(prefs, json);
         } catch (Exception e) {
             // Mat mang hoac sai token: thu lai o lan sau, khong dung dich vu.
         }
@@ -105,6 +106,29 @@ public class WatchService extends Service {
     }
 
     /** Bao khi may con bat / tat. Lan dau chi ghi nhan trang thai hien tai. */
+    /** Bao phu huynh khi con vua het gio dung may trong ngay (chi bao mot lan moi lan doi trang thai). */
+    private void checkLimit(SharedPreferences prefs, String json) throws Exception {
+        boolean seeded = prefs.getBoolean(KEY_ONLINE_SEEDED, false);
+        org.json.JSONArray devs = new org.json.JSONObject(json).optJSONArray("devices");
+        if (devs == null) return;
+        int n = 0;
+        android.content.SharedPreferences.Editor ed = prefs.edit();
+        for (int i = 0; i < devs.length(); i++) {
+            org.json.JSONObject d = devs.getJSONObject(i);
+            String id = d.optString("id");
+            String name = d.optString("name", "Máy con");
+            org.json.JSONObject st = d.optJSONObject("status");
+            String state = st == null ? "" : st.optString("state");
+            String key = "st_" + id;
+            String prev = prefs.getString(key, "");
+            if (seeded && "limit_reached".equals(state) && !"limit_reached".equals(prev)) {
+                Notifier.info(this, 4000 + (n++ % 50), name, "Con đã hết giờ dùng máy hôm nay");
+            }
+            ed.putString(key, state);
+        }
+        ed.apply();
+    }
+
     private void checkOnline(SharedPreferences prefs, String json) throws Exception {
         boolean seeded = prefs.getBoolean(KEY_ONLINE_SEEDED, false);
         Set<String> was = new HashSet<String>(prefs.getStringSet(KEY_ONLINE, new HashSet<String>()));
