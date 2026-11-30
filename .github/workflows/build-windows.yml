@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      WIN_VER: 1.4.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,9 +38,29 @@ jobs:
         run: choco install innosetup -y --no-progress
 
       - name: Build installer
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.4.0 installer\NamLinhShield.iss'
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=$env:WIN_VER installer\NamLinhShield.iss'
 
       - uses: actions/upload-artifact@v4
         with:
           name: NamLinhShield-Setup-${{ github.sha }}
-          path: dist/NamLinhShield-Setup-1.4.0.exe
+          path: dist/NamLinhShield-Setup-${{ env.WIN_VER }}.exe
+
+      - name: Dang len R2 (chi khi push len main va co secret)
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "Chua co secret CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID, bo qua buoc dang"; exit 0
+          fi
+          export CLOUDFLARE_API_TOKEN="$CF_TOKEN" CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"
+          EXE="dist/NamLinhShield-Setup-${WIN_VER}.exe"
+          NAME="NamLinhShield-Setup-${WIN_VER}.exe"
+          SHA=$(sha256sum "$EXE" | cut -d' ' -f1)
+          PUB="https://pub-ccfe83f2b7834443814836e1985185b3.r2.dev/digitalshield-windows"
+          printf '{"version":"%s","installer":"%s/%s","sha256":"%s"}' "$WIN_VER" "$PUB" "$NAME" "$SHA" > latest.json
+          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-windows/$NAME" --file "$EXE"
+          npx --yes wrangler@3.114.0 r2 object put "nam-linh-updates/digitalshield-windows/latest.json" --file latest.json --content-type application/json
+          echo "Da dang ban Windows $WIN_VER len R2"
