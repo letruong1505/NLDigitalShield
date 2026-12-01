@@ -19,14 +19,17 @@ from . import config as C
 from . import dnswatch as DW
 from . import gamequota as GQ
 from . import pairqr as P
+from . import gamescan as GS
 from . import recovery as RC
+from . import snapshot as SN
 from . import remote as R
 from . import settings as S
 from . import startup as SU
 from .usage import UsageStore
 
-ACCENT = "#7C3AED"
-ACCENT_HOVER = "#6D28D9"
+ACCENT = "#2563EB"
+ACCENT_HOVER = "#1D4ED8"
+PAGES = ["Tổng quan", "Bảo vệ", "Thông báo", "Cài đặt"]
 MUTED = ("#6B7280", "#9CA3AF")
 CARD = ("#FFFFFF", "#1F2937")
 ERR = "#DC2626"
@@ -207,14 +210,34 @@ class App(ctk.CTk):
     # ---------- man hinh chinh ----------
     def show_home(self, select_parent=False):
         self._clear()
-        tabs = ctk.CTkTabview(self.body, corner_radius=16)
-        tabs.pack(fill="both", expand=True)
-        tabs.add("Con")
-        tabs.add("Phụ huynh")
-        self._build_child(tabs.tab("Con"))
-        self._build_parent(tabs.tab("Phụ huynh"))
-        if select_parent:
-            tabs.set("Phụ huynh")
+        self.nav = ctk.CTkSegmentedButton(self.body, values=PAGES, command=self._show_page,
+                                          selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+                                          unselected_color=CARD[0], text_color=MUTED[0])
+        self.nav.pack(fill="x", pady=(0, 12))
+        self.page = ctk.CTkFrame(self.body, fg_color="transparent")
+        self.page.pack(fill="both", expand=True)
+        self._show_page("Cài đặt" if select_parent else "Tổng quan")
+
+    def _show_page(self, name):
+        self.nav.set(name)
+        for w in self.page.winfo_children():
+            w.destroy()
+        if name == "Tổng quan":
+            self._build_child(self.page)
+        elif name == "Thông báo":
+            self._build_notifications(self.page)
+        else:
+            self._build_parent(self.page, name)
+
+    def _build_notifications(self, f):
+        self._label(f, "Thông báo hôm nay", size=18, bold=True)
+        hits = self._dns_hits_today()
+        if hits:
+            self._label(f, "Trang web bị chặn:", bold=True)
+            for h in hits:
+                self._label(f, "• " + h, muted=True)
+        else:
+            self._label(f, "Chưa có thông báo mới.", muted=True)
 
     def _build_child(self, f):
         today = self._today()
@@ -308,9 +331,9 @@ class App(ctk.CTk):
             return []
         return list(data.get("hosts", {}).keys())
 
-    def _build_parent(self, f):
+    def _build_parent(self, f, page="Cài đặt"):
         if not self.unlocked:
-            self._build_unlock(f)
+            self._build_unlock(f, page)
             return
 
         scroll = ctk.CTkScrollableFrame(f, fg_color="transparent")
@@ -319,225 +342,246 @@ class App(ctk.CTk):
         from . import device as D
 
         dev = D.ensure_device(self.base, _pc_name())
-        key_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
-        key_card.pack(fill="x", pady=(0, 12))
-        self._label(key_card, "Khóa gỡ cài đặt", size=14, bold=True)
-        self._label(key_card, "Nhập khóa này trên app phụ huynh. Khi trẻ gỡ, cần khóa này và mã 6 số trên điện thoại.",
-                    muted=True)
-        ctk.CTkLabel(key_card, text=dev.get("uninstall_key", ""), font=ctk.CTkFont(size=22, weight="bold"),
-                     text_color=ACCENT).pack(anchor="w", padx=12, pady=(0, 10))
-        self._label(key_card, "Mã 6 số để gỡ được tạo trên relay, không lưu trên máy này. Cần có mạng khi gỡ.",
-                    muted=True)
+        if page == "Bảo vệ":
+            scan_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
+            scan_card.pack(fill="x", pady=(0, 12))
+            self._label(scan_card, "Quét game", size=14, bold=True)
+            self._label(scan_card, "Quét ngay danh sách game đã cài và game online đang chạy, không cần chờ 5 phút.",
+                        muted=True)
+            scan_msg = ctk.CTkLabel(scan_card, text="", text_color=MUTED)
+            scan_msg.pack(anchor="w", padx=12, pady=(0, 4))
 
-        em_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
-        em_card.pack(fill="x", pady=(0, 12))
-        self._label(em_card, "Khóa khẩn cấp", size=14, bold=True)
-        self._label(em_card, "Nhập mật khẩu Windows của tài khoản con. Khi phụ huynh bấm Khóa khẩn cấp trên điện thoại, "
-                             "mật khẩu sẽ tạm đổi thành mã 8 số (đổi mỗi 5 phút). Mở khóa sẽ khôi phục mật khẩu này.",
-                    muted=True)
-        from . import emergency as EM
-        em_entry = ctk.CTkEntry(em_card, show="*", width=320, placeholder_text="Mật khẩu Windows của con")
-        em_entry.pack(anchor="w", padx=12, pady=(4, 6))
-        em_msg = ctk.CTkLabel(em_card, text="", text_color=MUTED, wraplength=640, justify="left")
-        em_msg.pack(anchor="w", padx=12, pady=(0, 4))
+            def scan_now():
+                try:
+                    games = GS.game_list()
+                    SN.save_games(self.base, games)
+                    scan_msg.configure(text=f"Đã quét: {len(games)} game.", text_color=OK)
+                except Exception as ex:
+                    scan_msg.configure(text=f"Quét thất bại: {ex}", text_color=ERR)
 
-        def save_emergency_password():
-            pw = em_entry.get()
-            user = os.environ.get("USERNAME", "")
-            if EM.save_password(self.base, user, pw):
-                em_entry.delete(0, "end")
-                em_msg.configure(text="Đã lưu. Khóa khẩn cấp đã sẵn sàng.", text_color=ACCENT)
-            else:
-                em_msg.configure(text="Mật khẩu không đúng với tài khoản đang đăng nhập.", text_color=MUTED)
+            ctk.CTkButton(scan_card, text="Quét game ngay", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                          command=scan_now).pack(anchor="w", padx=12, pady=(0, 12))
+            self._label(scroll, "Thống kê hôm nay", size=16, bold=True)
+            apps = AU.AppUsage(self.base).today(self._today())
+            top = list(apps.items())[:3]
+            self._card(scroll, "Ứng dụng dùng nhiều",
+                       (f"{top[0][0]} · {int(top[0][1] // 60)} phút" if top else "Chưa có dữ liệu"),
+                       " · ".join(f"{k} {int(v // 60)} phút" for k, v in top[1:]) if len(top) > 1 else "").pack(
+                fill="x", pady=4)
 
-        ctk.CTkButton(em_card, text="Lưu mật khẩu", command=save_emergency_password).pack(
-            anchor="w", padx=12, pady=(0, 12))
+            em_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
+            em_card.pack(fill="x", pady=(0, 12))
+            self._label(em_card, "Khóa khẩn cấp", size=14, bold=True)
+            self._label(em_card, "Nhập mật khẩu Windows của tài khoản con. Khi phụ huynh bấm Khóa khẩn cấp trên điện thoại, "
+                                 "mật khẩu sẽ tạm đổi thành mã 8 số (đổi mỗi 5 phút). Mở khóa sẽ khôi phục mật khẩu này.",
+                        muted=True)
+            from . import emergency as EM
+            em_entry = ctk.CTkEntry(em_card, show="*", width=320, placeholder_text="Mật khẩu Windows của con")
+            em_entry.pack(anchor="w", padx=12, pady=(4, 6))
+            em_msg = ctk.CTkLabel(em_card, text="", text_color=MUTED, wraplength=640, justify="left")
+            em_msg.pack(anchor="w", padx=12, pady=(0, 4))
 
-        qr_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
-        qr_card.pack(fill="x", pady=(0, 12))
-        self._label(qr_card, "Ghép điện thoại bằng QR", size=14, bold=True)
-        self._label(qr_card, "Trên điện thoại, mở Nam Linh Digital, bấm Quét QR rồi đưa camera vào mã này. "
-                             "Không cần nhập gì thêm.", muted=True)
-        qr_img = ctk.CTkLabel(qr_card, text="")
-        qr_img.pack(padx=12, pady=6)
-        qr_msg = ctk.CTkLabel(qr_card, text="", text_color=MUTED, wraplength=640, justify="left")
-        qr_msg.pack(anchor="w", padx=12)
+            def save_emergency_password():
+                pw = em_entry.get()
+                user = os.environ.get("USERNAME", "")
+                if EM.save_password(self.base, user, pw):
+                    em_entry.delete(0, "end")
+                    em_msg.configure(text="Đã lưu. Khóa khẩn cấp đã sẵn sàng.", text_color=ACCENT)
+                else:
+                    em_msg.configure(text="Mật khẩu không đúng với tài khoản đang đăng nhập.", text_color=MUTED)
 
-        def make_qr():
+            ctk.CTkButton(em_card, text="Lưu mật khẩu", command=save_emergency_password).pack(
+                anchor="w", padx=12, pady=(0, 12))
+
+            self._label(scroll, "Cộng thêm giờ hôm nay", size=16, bold=True)
+            row = ctk.CTkFrame(scroll, fg_color="transparent")
+            row.pack(fill="x")
+            e_bonus = ctk.CTkEntry(row, width=110, height=38)
+            e_bonus.insert(0, "15")
+            e_bonus.pack(side="left")
+            ctk.CTkLabel(row, text="phút").pack(side="left", padx=6)
+
+            def grant():
+                try:
+                    minutes = S.parse_bonus(e_bonus.get())
+                    self.usage.add_bonus(self._today(), minutes)
+                    msg.configure(text=f"Đã cộng {minutes} phút hôm nay.", text_color=OK)
+                except ValueError as ex:
+                    msg.configure(text=str(ex), text_color=ERR)
+
+            ctk.CTkButton(row, text="Cộng", height=38, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                          command=grant).pack(side="left", padx=8)
+
+            self._label(scroll, "Cài đặt", size=16, bold=True)
+            start, end = S.first_schedule_times(self.cfg)
+            e_limit = self._entry(scroll, "Giới hạn mỗi ngày (phút)", value=str(self.cfg["daily_limit_minutes"]))
+            e_start = self._entry(scroll, "Giờ bắt đầu (HH:MM)", value=start)
+            e_end = self._entry(scroll, "Giờ kết thúc (HH:MM)", value=end)
+            e_gq = self._entry(scroll, "Giới hạn giờ game mỗi ngày (phút, 0 = tắt)",
+                               value=str(self.cfg["game_quota_minutes"]))
+            self._label(scroll, "Game cần chặn (mỗi dòng một tên)", muted=True)
+            t_games = ctk.CTkTextbox(scroll, height=70)
+            t_games.pack(fill="x", pady=(4, 8))
+            t_games.insert("1.0", "\n".join(self.cfg["blocked_games"]))
+
+            v_yt = ctk.BooleanVar(value=self.cfg.get("block_youtube", True))
+            v_shorts = ctk.BooleanVar(value=self.cfg.get("block_shorts", True))
+            v_gb = ctk.BooleanVar(value=self.cfg.get("block_gambling", True))
+            v_track = ctk.BooleanVar(value=self.cfg.get("track_apps", True))
+            ctk.CTkCheckBox(scroll, text="Chặn YouTube hoàn toàn", variable=v_yt).pack(anchor="w", pady=2)
+            ctk.CTkCheckBox(scroll, text="Chặn YouTube Shorts", variable=v_shorts).pack(anchor="w", pady=2)
+            ctk.CTkCheckBox(scroll, text="Chặn trang web cá độ", variable=v_gb).pack(anchor="w", pady=2)
+            ctk.CTkCheckBox(scroll, text="Ghi thời gian dùng ứng dụng", variable=v_track).pack(anchor="w", pady=2)
+
+            msg = ctk.CTkLabel(scroll, text="", text_color=MUTED, wraplength=640, justify="left")
+            msg.pack(anchor="w", pady=4)
+
+            def save():
+                try:
+                    new = S.apply_changes(self.cfg, e_limit.get(), e_start.get(), e_end.get(), t_games.get("1.0", "end"))
+                    new["block_youtube"] = bool(v_yt.get())
+                    new["block_shorts"] = bool(v_shorts.get())
+                    new["block_gambling"] = bool(v_gb.get())
+                    new["track_apps"] = bool(v_track.get())
+                    new["game_quota_minutes"] = int(e_gq.get().strip() or "0")
+                    self.cfg = C.validate(new)
+                    C.save(self.cfg_path, self.cfg)
+                    msg.configure(text="Đã lưu cài đặt. Chính sách trình duyệt sẽ cập nhật trong vài phút.", text_color=OK)
+                except (ValueError, PermissionError) as ex:
+                    msg.configure(text=str(ex), text_color=ERR)
+
+            ctk.CTkButton(scroll, text="Lưu cài đặt", height=40, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                          command=save).pack(anchor="e", pady=6)
+
+            def apply_admin():
+                from . import admin
+                try:
+                    count = admin.apply_machine_policy(self.base, self.cfg)
+                    msg.configure(text=f"Đã áp chính sách cấp máy cho {count} tên miền. Khởi động lại trình duyệt.",
+                                  text_color=OK)
+                except (PermissionError, subprocess.CalledProcessError):
+                    msg.configure(text="Cần chạy app bằng quyền Administrator để áp chính sách cấp máy.", text_color=ERR)
+
+            ctk.CTkButton(scroll, text="Áp chính sách cấp máy (cần Administrator)", height=36,
+                          fg_color="transparent", border_width=1, border_color=ACCENT, text_color=ACCENT,
+                          hover_color=("#EDE9FE", "#312E81"), command=apply_admin).pack(anchor="e", pady=4)
+
+        else:
+            key_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
+            key_card.pack(fill="x", pady=(0, 12))
+            self._label(key_card, "Khóa gỡ cài đặt", size=14, bold=True)
+            self._label(key_card, "Nhập khóa này trên app phụ huynh. Khi trẻ gỡ, cần khóa này và mã 6 số trên điện thoại.",
+                        muted=True)
+            ctk.CTkLabel(key_card, text=dev.get("uninstall_key", ""), font=ctk.CTkFont(size=22, weight="bold"),
+                         text_color=ACCENT).pack(anchor="w", padx=12, pady=(0, 10))
+            self._label(key_card, "Mã 6 số để gỡ được tạo trên relay, không lưu trên máy này. Cần có mạng khi gỡ.",
+                        muted=True)
+
+            qr_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
+            qr_card.pack(fill="x", pady=(0, 12))
+            self._label(qr_card, "Ghép điện thoại bằng QR", size=14, bold=True)
+            self._label(qr_card, "Trên điện thoại, mở Nam Linh Digital, bấm Quét QR rồi đưa camera vào mã này. "
+                                 "Không cần nhập gì thêm.", muted=True)
+            qr_img = ctk.CTkLabel(qr_card, text="")
+            qr_img.pack(padx=12, pady=6)
+            qr_msg = ctk.CTkLabel(qr_card, text="", text_color=MUTED, wraplength=640, justify="left")
+            qr_msg.pack(anchor="w", padx=12)
+
+            def make_qr():
+                rc = self._remote_config()
+                if not rc:
+                    qr_msg.configure(text="Máy này chưa ghép với relay. Hãy ghép relay trước.", text_color=ERR)
+                    return
+                try:
+                    pair = R.Remote(rc["url"], rc["device_id"], rc["secret"]).create_pair_code()
+                    payload = P.build_payload(rc["url"], pair["code"], dev["uninstall_key"])
+                    pil = P.make_qr_image(payload)
+                except (R.RemoteError, OSError, ValueError, KeyError) as ex:
+                    qr_msg.configure(text=f"Không tạo được mã QR: {ex}", text_color=ERR)
+                    return
+                qr_image = ctk.CTkImage(light_image=pil, dark_image=pil, size=(260, 260))
+                qr_img.configure(image=qr_image, text="")
+                qr_img.image = qr_image  # giu tham chieu de khong bi thu hoi
+                qr_msg.configure(text="Mã có hiệu lực 10 phút và chỉ dùng được một lần. "
+                                      "Tạo mã mới nếu hết hạn.", text_color=MUTED)
+
+            ctk.CTkButton(qr_card, text="Tạo mã QR", height=38, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                          command=make_qr).pack(anchor="w", padx=12, pady=(4, 12))
+
+            self._label(scroll, "Điện thoại phụ huynh", size=16, bold=True)
             rc = self._remote_config()
-            if not rc:
-                qr_msg.configure(text="Máy này chưa ghép với relay. Hãy ghép relay trước.", text_color=ERR)
-                return
-            try:
-                pair = R.Remote(rc["url"], rc["device_id"], rc["secret"]).create_pair_code()
-                payload = P.build_payload(rc["url"], pair["code"], dev["uninstall_key"])
-                pil = P.make_qr_image(payload)
-            except (R.RemoteError, OSError, ValueError, KeyError) as ex:
-                qr_msg.configure(text=f"Không tạo được mã QR: {ex}", text_color=ERR)
-                return
-            qr_image = ctk.CTkImage(light_image=pil, dark_image=pil, size=(260, 260))
-            qr_img.configure(image=qr_image, text="")
-            qr_img.image = qr_image  # giu tham chieu de khong bi thu hoi
-            qr_msg.configure(text="Mã có hiệu lực 10 phút và chỉ dùng được một lần. "
-                                  "Tạo mã mới nếu hết hạn.", text_color=MUTED)
+            self._label(scroll, ("Đã ghép: " + rc["url"]) if rc else "Chưa ghép", muted=True)
+            e_url = self._entry(scroll, "Địa chỉ relay (https://...)", value=rc["url"] if rc else "")
+            e_token = self._entry(scroll, "Token phụ huynh", show="•")
 
-        ctk.CTkButton(qr_card, text="Tạo mã QR", height=38, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=make_qr).pack(anchor="w", padx=12, pady=(4, 12))
+            def pair():
+                url, token = e_url.get().strip(), e_token.get().strip()
+                if not url or not token:
+                    msg.configure(text="Nhập đủ địa chỉ relay và token.", text_color=ERR)
+                    return
+                try:
+                    creds = R.new_device_credentials()
+                    R.register(url, token, creds["device_id"], creds["secret"], _pc_name())
+                    R.save_config(self.remote_path, {"url": url.rstrip("/"), **creds})
+                    msg.configure(text="Đã ghép đôi. Mở trang phụ huynh để duyệt yêu cầu.", text_color=OK)
+                except R.RemoteError as ex:
+                    msg.configure(text=f"Ghép thất bại: {ex}", text_color=ERR)
 
-        self._label(scroll, "Thống kê hôm nay", size=16, bold=True)
-        apps = AU.AppUsage(self.base).today(self._today())
-        top = list(apps.items())[:3]
-        self._card(scroll, "Ứng dụng dùng nhiều",
-                   (f"{top[0][0]} · {int(top[0][1] // 60)} phút" if top else "Chưa có dữ liệu"),
-                   " · ".join(f"{k} {int(v // 60)} phút" for k, v in top[1:]) if len(top) > 1 else "").pack(
-            fill="x", pady=4)
+            def unpair():
+                if not rc:
+                    return
+                if messagebox.askyesno("Hủy ghép", "Máy này sẽ không còn nhận lệnh từ điện thoại phụ huynh. Tiếp tục?"):
+                    if os.path.exists(self.remote_path):
+                        os.remove(self.remote_path)
+                    msg.configure(text="Đã hủy ghép trên máy này.", text_color=MUTED)
 
-        self._label(scroll, "Cài đặt", size=16, bold=True)
-        start, end = S.first_schedule_times(self.cfg)
-        e_limit = self._entry(scroll, "Giới hạn mỗi ngày (phút)", value=str(self.cfg["daily_limit_minutes"]))
-        e_start = self._entry(scroll, "Giờ bắt đầu (HH:MM)", value=start)
-        e_end = self._entry(scroll, "Giờ kết thúc (HH:MM)", value=end)
-        e_gq = self._entry(scroll, "Giới hạn giờ game mỗi ngày (phút, 0 = tắt)",
-                           value=str(self.cfg["game_quota_minutes"]))
-        self._label(scroll, "Game cần chặn (mỗi dòng một tên)", muted=True)
-        t_games = ctk.CTkTextbox(scroll, height=70)
-        t_games.pack(fill="x", pady=(4, 8))
-        t_games.insert("1.0", "\n".join(self.cfg["blocked_games"]))
+            row2 = ctk.CTkFrame(scroll, fg_color="transparent")
+            row2.pack(fill="x", pady=4)
+            ctk.CTkButton(row2, text="Ghép", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                          command=pair).pack(side="left")
+            ctk.CTkButton(row2, text="Hủy ghép", height=36, fg_color="transparent", border_width=1,
+                          border_color=MUTED, text_color=("#111827", "#F9FAFB"), command=unpair).pack(side="left", padx=8)
+            if rc:
+                ctk.CTkButton(row2, text="Mở trang phụ huynh", height=36, fg_color="transparent",
+                              border_width=1, border_color=ACCENT, text_color=ACCENT,
+                              command=lambda: webbrowser.open(rc["url"])).pack(side="left")
 
-        v_yt = ctk.BooleanVar(value=self.cfg.get("block_youtube", True))
-        v_shorts = ctk.BooleanVar(value=self.cfg.get("block_shorts", True))
-        v_gb = ctk.BooleanVar(value=self.cfg.get("block_gambling", True))
-        v_track = ctk.BooleanVar(value=self.cfg.get("track_apps", True))
-        ctk.CTkCheckBox(scroll, text="Chặn YouTube hoàn toàn", variable=v_yt).pack(anchor="w", pady=2)
-        ctk.CTkCheckBox(scroll, text="Chặn YouTube Shorts", variable=v_shorts).pack(anchor="w", pady=2)
-        ctk.CTkCheckBox(scroll, text="Chặn trang web cá độ", variable=v_gb).pack(anchor="w", pady=2)
-        ctk.CTkCheckBox(scroll, text="Ghi thời gian dùng ứng dụng", variable=v_track).pack(anchor="w", pady=2)
+            self._label(scroll, "Tự khởi động", size=16, bold=True)
+            v_startup = ctk.BooleanVar(value=SU.is_installed(SU.startup_folder()))
 
-        msg = ctk.CTkLabel(scroll, text="", text_color=MUTED, wraplength=640, justify="left")
-        msg.pack(anchor="w", pady=4)
+            def toggle_startup():
+                if not _exe_path():
+                    msg.configure(text="Tự khởi động chỉ dùng được với file exe.", text_color=ERR)
+                    v_startup.set(False)
+                    return
+                if v_startup.get():
+                    SU.install(SU.startup_folder(), _exe_path(), self.base)
+                    msg.configure(text="Đã bật tự khởi động.", text_color=OK)
+                else:
+                    SU.remove(SU.startup_folder())
+                    msg.configure(text="Đã tắt tự khởi động.", text_color=MUTED)
 
-        def save():
-            try:
-                new = S.apply_changes(self.cfg, e_limit.get(), e_start.get(), e_end.get(), t_games.get("1.0", "end"))
-                new["block_youtube"] = bool(v_yt.get())
-                new["block_shorts"] = bool(v_shorts.get())
-                new["block_gambling"] = bool(v_gb.get())
-                new["track_apps"] = bool(v_track.get())
-                new["game_quota_minutes"] = int(e_gq.get().strip() or "0")
-                self.cfg = C.validate(new)
-                C.save(self.cfg_path, self.cfg)
-                msg.configure(text="Đã lưu cài đặt. Chính sách trình duyệt sẽ cập nhật trong vài phút.", text_color=OK)
-            except (ValueError, PermissionError) as ex:
-                msg.configure(text=str(ex), text_color=ERR)
+            ctk.CTkCheckBox(scroll, text="Tự chạy khi con đăng nhập Windows", variable=v_startup,
+                            command=toggle_startup).pack(anchor="w", pady=4)
 
-        ctk.CTkButton(scroll, text="Lưu cài đặt", height=40, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=save).pack(anchor="e", pady=6)
+            self._label(scroll, "Đổi mật khẩu phụ huynh", size=16, bold=True)
+            n1 = self._entry(scroll, "Mật khẩu mới", show="•")
+            n2 = self._entry(scroll, "Nhập lại", show="•")
 
-        def apply_admin():
-            from . import admin
-            try:
-                count = admin.apply_machine_policy(self.base, self.cfg)
-                msg.configure(text=f"Đã áp chính sách cấp máy cho {count} tên miền. Khởi động lại trình duyệt.",
-                              text_color=OK)
-            except (PermissionError, subprocess.CalledProcessError):
-                msg.configure(text="Cần chạy app bằng quyền Administrator để áp chính sách cấp máy.", text_color=ERR)
+            def change_pw():
+                try:
+                    S.check_new_password(n1.get(), n2.get())
+                    self.cfg["password"] = C.hash_password(n1.get())
+                    C.save(self.cfg_path, self.cfg)
+                    msg.configure(text="Đã đổi mật khẩu.", text_color=OK)
+                except (ValueError, PermissionError) as ex:
+                    msg.configure(text=str(ex), text_color=ERR)
 
-        ctk.CTkButton(scroll, text="Áp chính sách cấp máy (cần Administrator)", height=36,
-                      fg_color="transparent", border_width=1, border_color=ACCENT, text_color=ACCENT,
-                      hover_color=("#EDE9FE", "#312E81"), command=apply_admin).pack(anchor="e", pady=4)
+            ctk.CTkButton(scroll, text="Đổi mật khẩu", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                          command=change_pw).pack(anchor="e", pady=6)
 
-        self._label(scroll, "Cộng thêm giờ hôm nay", size=16, bold=True)
-        row = ctk.CTkFrame(scroll, fg_color="transparent")
-        row.pack(fill="x")
-        e_bonus = ctk.CTkEntry(row, width=110, height=38)
-        e_bonus.insert(0, "15")
-        e_bonus.pack(side="left")
-        ctk.CTkLabel(row, text="phút").pack(side="left", padx=6)
 
-        def grant():
-            try:
-                minutes = S.parse_bonus(e_bonus.get())
-                self.usage.add_bonus(self._today(), minutes)
-                msg.configure(text=f"Đã cộng {minutes} phút hôm nay.", text_color=OK)
-            except ValueError as ex:
-                msg.configure(text=str(ex), text_color=ERR)
-
-        ctk.CTkButton(row, text="Cộng", height=38, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=grant).pack(side="left", padx=8)
-
-        self._label(scroll, "Điện thoại phụ huynh", size=16, bold=True)
-        rc = self._remote_config()
-        self._label(scroll, ("Đã ghép: " + rc["url"]) if rc else "Chưa ghép", muted=True)
-        e_url = self._entry(scroll, "Địa chỉ relay (https://...)", value=rc["url"] if rc else "")
-        e_token = self._entry(scroll, "Token phụ huynh", show="•")
-
-        def pair():
-            url, token = e_url.get().strip(), e_token.get().strip()
-            if not url or not token:
-                msg.configure(text="Nhập đủ địa chỉ relay và token.", text_color=ERR)
-                return
-            try:
-                creds = R.new_device_credentials()
-                R.register(url, token, creds["device_id"], creds["secret"], _pc_name())
-                R.save_config(self.remote_path, {"url": url.rstrip("/"), **creds})
-                msg.configure(text="Đã ghép đôi. Mở trang phụ huynh để duyệt yêu cầu.", text_color=OK)
-            except R.RemoteError as ex:
-                msg.configure(text=f"Ghép thất bại: {ex}", text_color=ERR)
-
-        def unpair():
-            if not rc:
-                return
-            if messagebox.askyesno("Hủy ghép", "Máy này sẽ không còn nhận lệnh từ điện thoại phụ huynh. Tiếp tục?"):
-                if os.path.exists(self.remote_path):
-                    os.remove(self.remote_path)
-                msg.configure(text="Đã hủy ghép trên máy này.", text_color=MUTED)
-
-        row2 = ctk.CTkFrame(scroll, fg_color="transparent")
-        row2.pack(fill="x", pady=4)
-        ctk.CTkButton(row2, text="Ghép", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=pair).pack(side="left")
-        ctk.CTkButton(row2, text="Hủy ghép", height=36, fg_color="transparent", border_width=1,
-                      border_color=MUTED, text_color=("#111827", "#F9FAFB"), command=unpair).pack(side="left", padx=8)
-        if rc:
-            ctk.CTkButton(row2, text="Mở trang phụ huynh", height=36, fg_color="transparent",
-                          border_width=1, border_color=ACCENT, text_color=ACCENT,
-                          command=lambda: webbrowser.open(rc["url"])).pack(side="left")
-
-        self._label(scroll, "Tự khởi động", size=16, bold=True)
-        v_startup = ctk.BooleanVar(value=SU.is_installed(SU.startup_folder()))
-
-        def toggle_startup():
-            if not _exe_path():
-                msg.configure(text="Tự khởi động chỉ dùng được với file exe.", text_color=ERR)
-                v_startup.set(False)
-                return
-            if v_startup.get():
-                SU.install(SU.startup_folder(), _exe_path(), self.base)
-                msg.configure(text="Đã bật tự khởi động.", text_color=OK)
-            else:
-                SU.remove(SU.startup_folder())
-                msg.configure(text="Đã tắt tự khởi động.", text_color=MUTED)
-
-        ctk.CTkCheckBox(scroll, text="Tự chạy khi con đăng nhập Windows", variable=v_startup,
-                        command=toggle_startup).pack(anchor="w", pady=4)
-
-        self._label(scroll, "Đổi mật khẩu phụ huynh", size=16, bold=True)
-        n1 = self._entry(scroll, "Mật khẩu mới", show="•")
-        n2 = self._entry(scroll, "Nhập lại", show="•")
-
-        def change_pw():
-            try:
-                S.check_new_password(n1.get(), n2.get())
-                self.cfg["password"] = C.hash_password(n1.get())
-                C.save(self.cfg_path, self.cfg)
-                msg.configure(text="Đã đổi mật khẩu.", text_color=OK)
-            except (ValueError, PermissionError) as ex:
-                msg.configure(text=str(ex), text_color=ERR)
-
-        ctk.CTkButton(scroll, text="Đổi mật khẩu", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=change_pw).pack(anchor="e", pady=6)
-
-    def _build_unlock(self, f):
+    def _build_unlock(self, f, page="Cài đặt"):
         box = ctk.CTkFrame(f, corner_radius=16, fg_color=CARD)
         box.pack(expand=True, padx=40, pady=40, fill="both")
         self._label(box, "Khu vực phụ huynh", size=20, bold=True)
@@ -549,7 +593,7 @@ class App(ctk.CTk):
         def unlock():
             if C.check_password(pw.get(), self.cfg.get("password")):
                 self.unlocked = True
-                self.show_home(select_parent=True)
+                self._show_page(page)
             else:
                 err.configure(text="Sai mật khẩu.")
 
@@ -615,7 +659,7 @@ class App(ctk.CTk):
                                         "Mã khôi phục cũ đã hết hiệu lực. Lưu mã mới (chỉ hiện một lần):\n\n"
                                         + new_code)
                 self.unlocked = True
-                self.show_home(select_parent=True)
+                self._show_page("Cài đặt")
 
             ctk.CTkButton(form, text="Lưu mật khẩu mới", height=40, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                           command=save).pack(anchor="e", pady=10)

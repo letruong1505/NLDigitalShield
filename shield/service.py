@@ -56,7 +56,19 @@ def _emergency_handlers(data_dir):
     return {
         "emergency_lock": lambda: EM.start(data_dir, _relay_code_fn(data_dir), time.time(), W.lock_screen),
         "emergency_unlock": lambda: EM.stop(data_dir),
+        "scan_games": lambda: _scan_games_now(data_dir),
     }
+
+
+def _scan_games_now(data_dir):
+    """Phu huynh bam Quet game ngay: quet va day danh sach moi len relay o lan dong bo tiep theo."""
+    try:
+        SN.save_games(data_dir, GS.game_list())
+        logging.info("Phu huynh yeu cau quet game")
+        return True
+    except Exception:
+        logging.exception("Quet game theo lenh that bai")
+        return False
 
 
 def _emergency_tick(data_dir):

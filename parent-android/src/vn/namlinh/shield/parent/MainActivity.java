@@ -829,6 +829,7 @@ public class MainActivity extends Activity {
                     if ("lock_now".equals(type)) msg = "Đã gửi lệnh khóa máy";
                     else if ("emergency_lock".equals(type)) msg = "Đã gửi lệnh khóa khẩn cấp";
                     else if ("emergency_unlock".equals(type)) msg = "Đã gửi lệnh mở khóa khẩn cấp";
+                    else if ("scan_games".equals(type)) msg = "Đã gửi lệnh quét game";
                     else msg = "Đã cộng " + minutes + " phút";
                 } catch (Exception e) {
                     msg = "Gửi lệnh thất bại: " + e.getMessage();
@@ -1100,6 +1101,13 @@ public class MainActivity extends Activity {
             if (gameCount > shown) gc.addView(muted("… và " + (gameCount - shown) + " game khác"));
         }
         pageBox.addView(gc);
+        final String deviceId = d.optString("id");
+        pageBox.addView(actionButton("Quét game ngay", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+            @Override
+            public void run() {
+                sendCommand(deviceId, "scan_games", 0);
+            }
+        })));
 
         LinearLayout hc = card(14);
         hc.addView(title("Trang web bị chặn hôm nay"));

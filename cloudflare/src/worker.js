@@ -104,7 +104,7 @@ setInterval(function () { if (token) refresh(); }, 30000);
 
 const DEVICE_ID_RE = /^dev-[a-f0-9]{12}$/;
 const MAX_MINUTES = 240;
-const PARENT_COMMANDS = new Set(["grant_minutes", "lock_now", "deny_request", "emergency_lock", "emergency_unlock"]);
+const PARENT_COMMANDS = new Set(["grant_minutes", "lock_now", "deny_request", "emergency_lock", "emergency_unlock", "scan_games"]);
 
 // Khoa TOTP do relay tao va chi giao cho app phu huynh. May con khong bao gio nhan khoa nay.
 const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

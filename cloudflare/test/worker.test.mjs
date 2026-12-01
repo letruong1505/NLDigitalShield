@@ -330,3 +330,9 @@ test("dat lai mat khau: can dung quyen", async () => {
   assert.equal((await call(env, "GET", "/api/parent/reset-requests", { token: "sai" })).status, 401);
   assert.equal((await call(env, "POST", "/api/parent/reset-decide", { token: "sai", body: {} })).status, 401);
 });
+
+test("lenh scan_games duoc phu huynh gui va xep hang cho may con", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "scan_games" } });
+  assert.equal(r.status, 200);
+});
