@@ -598,7 +598,6 @@ class App(ctk.CTk):
         """Kiem tra va cai ban moi. Chi hien o phan Cai dat (sau mat khau phu huynh)."""
         import threading
         from . import emergency as EM
-        from . import platform_win as PW2
         from . import updater as UPD
 
         card = ctk.CTkFrame(parent, corner_radius=12, fg_color=CARD)
@@ -638,8 +637,10 @@ class App(ctk.CTk):
             info = pending.get("info")
             if not info:
                 return
-            if EM.load_state(self.base).get("active") or PW2.is_locked():
-                show("Chưa cập nhật: máy đang khóa. Hãy mở khóa rồi thử lại.", ERR)
+            # Chi chan khi dang o che do khoa khan cap (mat khau dang doi). Khong dung PW2.is_locked():
+            # ham do tra ve khoa sai khi app chay tu GUI, nen bo qua.
+            if EM.load_state(self.base).get("active"):
+                show("Chưa cập nhật: máy đang ở chế độ khóa khẩn cấp. Hãy tắt khóa khẩn cấp rồi thử lại.", ERR)
                 return
             show("Đang tải bản cập nhật, vui lòng chờ...")
             def work():
