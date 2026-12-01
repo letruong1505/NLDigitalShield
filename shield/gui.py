@@ -30,8 +30,8 @@ from .usage import UsageStore
 ACCENT = "#2563EB"
 ACCENT_HOVER = "#1D4ED8"
 PAGES = ["Tổng quan", "Bảo vệ", "Thông báo", "Cài đặt"]
-MUTED = ("#6B7280", "#9CA3AF")
-CARD = ("#FFFFFF", "#1F2937")
+MUTED = ("#64748B", "#64748B")
+CARD = ("#FFFFFF", "#FFFFFF")
 ERR = "#DC2626"
 OK = "#059669"
 UNINSTALL_TASK = "NamLinhShieldUninstall"  # tac vu co quyen cao, tao luc cai dat (xem installer)
@@ -62,7 +62,8 @@ def _pc_name() -> str:
 class App(ctk.CTk):
     def __init__(self, base: str):
         super().__init__()
-        ctk.set_appearance_mode("system")
+        ctk.set_appearance_mode("light")  # nen trang, chu xanh theo thiet ke
+        self.configure(fg_color="#EFF6FF")
         ctk.set_default_color_theme("blue")
         self.base = base
         self.cfg_path = os.path.join(base, "config.json")
@@ -467,6 +468,8 @@ class App(ctk.CTk):
                           hover_color=("#EDE9FE", "#312E81"), command=apply_admin).pack(anchor="e", pady=4)
 
         else:
+            self._build_update_card(scroll)
+
             key_card = ctk.CTkFrame(scroll, corner_radius=12, fg_color=CARD)
             key_card.pack(fill="x", pady=(0, 12))
             self._label(key_card, "Khóa gỡ cài đặt", size=14, bold=True)
@@ -580,6 +583,69 @@ class App(ctk.CTk):
             ctk.CTkButton(scroll, text="Đổi mật khẩu", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                           command=change_pw).pack(anchor="e", pady=6)
 
+
+    def _build_update_card(self, parent):
+        """Kiem tra va cai ban moi. Chi hien o phan Cai dat (sau mat khau phu huynh)."""
+        import threading
+        from . import emergency as EM
+        from . import platform_win as PW2
+        from . import updater as UPD
+
+        card = ctk.CTkFrame(parent, corner_radius=12, fg_color=CARD)
+        card.pack(fill="x", pady=(0, 12))
+        self._label(card, "Cập nhật phần mềm", size=14, bold=True)
+        self._label(card, f"Phiên bản đang dùng: {UPD.current_version()}", muted=True)
+        msg = ctk.CTkLabel(card, text="", text_color=MUTED, wraplength=640, justify="left")
+        msg.pack(anchor="w", pady=4)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", pady=4)
+        pending = {}
+
+        def show(text, color=MUTED):
+            msg.configure(text=text, text_color=color)
+
+        def on_checked(info, newer):
+            if not newer:
+                show(f"Bạn đang dùng bản mới nhất ({UPD.current_version()}).", OK)
+                btn_install.configure(state="disabled")
+                return
+            pending["info"] = info
+            show(f"Có bản mới {info['version']}. Bấm \"Cài bản mới\" để cập nhật.", ACCENT)
+            btn_install.configure(state="normal")
+
+        def check():
+            show("Đang kiểm tra...")
+            def work():
+                try:
+                    info = UPD.fetch_manifest()
+                    newer = UPD.is_newer(info["version"], UPD.current_version())
+                    self.after(0, lambda: on_checked(info, newer))
+                except UPD.UpdateError as ex:
+                    self.after(0, lambda: show(str(ex), ERR))
+            threading.Thread(target=work, daemon=True).start()
+
+        def install():
+            info = pending.get("info")
+            if not info:
+                return
+            if EM.load_state(self.base).get("active") or PW2.is_locked():
+                show("Chưa cập nhật: máy đang khóa. Hãy mở khóa rồi thử lại.", ERR)
+                return
+            show("Đang tải bản cập nhật, vui lòng chờ...")
+            def work():
+                try:
+                    path = UPD.download(info, os.path.join(self.base, "update"))
+                    UPD.launch_installer(path, os.path.join(self.base, "update-setup.log"))
+                    self.after(0, lambda: show("Đang cài đặt. Ứng dụng sẽ tự khởi động lại sau khi xong.", OK))
+                except (UPD.UpdateError, OSError) as ex:
+                    self.after(0, lambda: show(str(ex), ERR))
+            threading.Thread(target=work, daemon=True).start()
+
+        ctk.CTkButton(row, text="Kiểm tra cập nhật", height=36, fg_color="transparent", border_width=1,
+                      border_color=ACCENT, text_color=ACCENT, command=check).pack(side="left")
+        btn_install = ctk.CTkButton(row, text="Cài bản mới", height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                    state="disabled", command=install)
+        btn_install.pack(side="left", padx=8)
 
     def _build_unlock(self, f, page="Cài đặt"):
         box = ctk.CTkFrame(f, corner_radius=16, fg_color=CARD)

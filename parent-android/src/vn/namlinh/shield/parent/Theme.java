@@ -24,14 +24,14 @@ public final class Theme {
     private Theme() {}
 
     public static boolean isNight(Context ctx) {
-        int mode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        return mode == Configuration.UI_MODE_NIGHT_YES;
+        // Luon dung nen sang, dong bo voi giao dien Windows (nen xanh nhat, chu xanh).
+        return false;
     }
 
-    public static int bg(Context c) { return isNight(c) ? 0xFF0B1220 : 0xFFEEF2F7; }
+    public static int bg(Context c) { return isNight(c) ? 0xFF0B1220 : 0xFFEFF6FF; }
     public static int card(Context c) { return isNight(c) ? 0xFF111A2E : 0xFFFFFFFF; }
     public static int surface(Context c) { return isNight(c) ? 0xFF18243D : 0xFFF8FAFC; }
-    public static int line(Context c) { return isNight(c) ? 0xFF1E2B45 : 0xFFE2E8F0; }
+    public static int line(Context c) { return isNight(c) ? 0xFF1E2B45 : 0xFFDBEAFE; }
     public static int text(Context c) { return isNight(c) ? 0xFFF1F5F9 : 0xFF0F172A; }
     public static int muted(Context c) { return isNight(c) ? 0xFF94A3B8 : 0xFF64748B; }
 
