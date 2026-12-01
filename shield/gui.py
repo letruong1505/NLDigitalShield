@@ -37,6 +37,12 @@ OK = "#059669"
 UNINSTALL_TASK = "NamLinhShieldUninstall"  # tac vu co quyen cao, tao luc cai dat (xem installer)
 
 
+def _asset_path(name: str) -> str:
+    """Duong dan file trong thu muc assets, ca khi chay tu exe (PyInstaller) lan khi chay bang Python."""
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, "assets", name)
+
+
 def _service_cmd() -> list:
     if getattr(sys, "frozen", False):
         return [sys.executable]
@@ -64,6 +70,10 @@ class App(ctk.CTk):
         super().__init__()
         ctk.set_appearance_mode("light")  # nen trang, chu xanh theo thiet ke
         self.configure(fg_color="#EFF6FF")
+        try:
+            self.iconbitmap(_asset_path("app.ico"))
+        except Exception:  # khong co file icon thi dung icon mac dinh
+            pass
         ctk.set_default_color_theme("blue")
         self.base = base
         self.cfg_path = os.path.join(base, "config.json")
