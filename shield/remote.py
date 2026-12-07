@@ -54,6 +54,7 @@ def register(base_url: str, parent_token: str, device_id: str, secret: str, name
 
 class Remote:
     def __init__(self, base_url: str, device_id: str, secret: str):
+        self.last_response = {}
         self.base_url = base_url.rstrip("/")
         self.device_id = device_id
         self.secret = secret
@@ -68,6 +69,7 @@ class Remote:
             {"status": status, "acks": acks},
             self._headers(),
         )
+        self.last_response = resp
         return resp.get("commands", [])
 
     def create_pair_code(self) -> dict:
@@ -196,3 +198,18 @@ def apply_commands(commands: list, state: dict, usage, today: str, lock_fn, log=
         acks.append(cid)
     state["applied"] = applied[-MAX_APPLIED:]
     return acks
+
+
+def policy_to_config(cfg: dict, policy: dict) -> dict:
+    """Ghep chinh sach tu dien thoai vao cau hinh may con. Lich giong nhau cho ca 7 ngay."""
+    new = dict(cfg)
+    new["daily_limit_minutes"] = policy["daily_limit_minutes"]
+    new["game_quota_minutes"] = policy["game_quota_minutes"]
+    new["blocked_games"] = list(policy.get("blocked_apps", []))  # ten .exe, dong khi dang chay
+    new["blocked_sites"] = list(policy.get("blocked_sites", []))
+    new["block_youtube"] = policy["block_youtube"]
+    new["block_shorts"] = policy["block_shorts"]
+    new["block_gambling"] = policy["block_gambling"]
+    new["track_apps"] = policy["track_apps"]
+    new["schedule"] = {str(i): {"start": policy["start"], "end": policy["end"]} for i in range(7)}
+    return new

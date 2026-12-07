@@ -12,6 +12,7 @@ Phat hien game online ket hop hai cach:
 import ipaddress
 import json
 import ntpath
+import ntpath
 import os
 import re
 
@@ -103,14 +104,22 @@ def scan_epic(manifests_dir: str) -> list:
     return games
 
 
+def exe_from_icon(icon: str) -> str:
+    """DisplayIcon thuong la 'C:\\...\\app.exe,0'. Tra ve ten file .exe, hoac rong."""
+    path = (icon or "").split(",")[0].strip().strip('"')
+    name = ntpath.basename(path)  # duong dan Windows, dung ca khi test tren may khac
+    return name if name.lower().endswith(".exe") else ""
+
+
 def scan_uninstall_entries(entries) -> list:
-    """entries: iterable of dict(DisplayName, InstallLocation, Publisher) lay tu registry."""
+    """entries: iterable of dict(DisplayName, InstallLocation, DisplayIcon) lay tu registry."""
     games = []
     for e in entries:
         name = (e.get("DisplayName") or "").strip()
         if name:
             games.append({"name": name, "source": "installed",
-                          "install_dir": e.get("InstallLocation") or ""})
+                          "install_dir": e.get("InstallLocation") or "",
+                          "exe": exe_from_icon(e.get("DisplayIcon") or "")})
     return games
 
 
@@ -210,7 +219,7 @@ def _uninstall_entries(winreg) -> list:
                         try:
                             with winreg.OpenKey(base, sub) as k:
                                 entry = {}
-                                for field in ("DisplayName", "InstallLocation"):
+                                for field in ("DisplayName", "InstallLocation", "DisplayIcon"):
                                     try:
                                         entry[field] = winreg.QueryValueEx(k, field)[0]
                                     except OSError:
@@ -241,6 +250,11 @@ def looks_like_game(g: dict) -> bool:
     if g.get("source") in ("steam", "epic"):
         return True
     return any(h in name for h in GAME_HINTS)
+
+
+def app_list() -> list:
+    """Tat ca ung dung cai tren may co ten file .exe, de phu huynh chon chan. Da sap xep theo ten."""
+    return [g for g in scan_all() if g.get("exe")]
 
 
 def game_list() -> list:

@@ -16,7 +16,7 @@ CURRENT_FILE = "current_app.json"
 CURRENT_FRESH_SECONDS = 120
 MAX_APPS = 10
 MAX_HOSTS = 20
-MAX_GAMES = 100
+MAX_GAMES = 300
 
 
 def _read_json(path: str, default):
@@ -31,7 +31,8 @@ def save_games(data_dir: str, games: list) -> None:
     path = os.path.join(data_dir, GAMES_FILE)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump([{"name": g["name"], "source": g.get("source", "")} for g in games[:MAX_GAMES]],
+        json.dump([{"name": g["name"], "source": g.get("source", ""), "exe": g.get("exe", "")}
+                   for g in games[:MAX_GAMES]],
                   f, ensure_ascii=False)
     os.replace(tmp, path)
 

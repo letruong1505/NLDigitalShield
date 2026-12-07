@@ -13,6 +13,7 @@ DEFAULT = {
     "daily_limit_minutes": 120,
     "schedule": {str(i): {"start": "07:00", "end": "21:00"} for i in range(7)},
     "blocked_games": [],
+    "blocked_sites": [],
     "warn_before_minutes": 5,
     "block_youtube": True,
     "block_shorts": True,

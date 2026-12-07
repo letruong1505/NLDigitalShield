@@ -280,7 +280,7 @@ function pickSnapshot(sn) {
       host: str(h.host, 253), count: num(h.count), first: str(h.first, 5), last: str(h.last, 5),
     })),
     game_quota: { limit_minutes: num(gq.limit_minutes), used_minutes: num(gq.used_minutes) },
-    games: list(sn.games, 100, (g) => ({ name: str(g.name, 120), source: str(g.source, 20) })),
+    games: list(sn.games, 300, (g) => ({ name: str(g.name, 120), source: str(g.source, 20), exe: str(g.exe, 120) })),
     current_app: sn.current_app && sn.current_app.name ? { name: str(sn.current_app.name, 120) } : null,
   };
 }
@@ -295,6 +295,68 @@ function pickStatus(s) {
   };
 }
 
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,63}$/;
+const EXE_RE = /^[A-Za-z0-9 _.+()-]{1,120}\.exe$/i;
+
+// Chinh sach do phu huynh dat tren dien thoai. May con se tai ve va ap dung.
+function cleanPolicy(p) {
+  if (!p || typeof p !== "object") throw new Error("chinh sach khong hop le");
+  const int = (v, lo, hi, def) => {
+    if (v === undefined) return def;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < lo || n > hi) throw new Error("so khong hop le");
+    return n;
+  };
+  const bool = (v, def) => (v === undefined ? def : Boolean(v));
+  const time = (v, def) => {
+    if (v === undefined) return def;
+    if (typeof v !== "string" || !HHMM_RE.test(v)) throw new Error("gio khong hop le");
+    return v;
+  };
+  let games = [];
+  if (p.blocked_games !== undefined) {
+    if (!Array.isArray(p.blocked_games) || p.blocked_games.length > 300) throw new Error("danh sach game khong hop le");
+    const seen = new Set();
+    for (const g of p.blocked_games) {
+      if (typeof g !== "string") throw new Error("ten game khong hop le");
+      const name = g.trim().slice(0, 120);
+      if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); games.push(name); }
+    }
+  }
+  const sites = [];
+  if (p.blocked_sites !== undefined) {
+    if (!Array.isArray(p.blocked_sites) || p.blocked_sites.length > 100) throw new Error("danh sach trang web khong hop le");
+    for (const d of p.blocked_sites) {
+      const host = String(d || "").trim().toLowerCase();
+      if (!DOMAIN_RE.test(host)) throw new Error("ten mien khong hop le");
+      if (!sites.includes(host)) sites.push(host);
+    }
+  }
+  const apps = [];
+  if (p.blocked_apps !== undefined) {
+    if (!Array.isArray(p.blocked_apps) || p.blocked_apps.length > 300) throw new Error("danh sach ung dung khong hop le");
+    for (const e of p.blocked_apps) {
+      const exe = String(e || "").trim();
+      if (!EXE_RE.test(exe)) throw new Error("ten ung dung khong hop le");
+      if (!apps.some((x) => x.toLowerCase() === exe.toLowerCase())) apps.push(exe);
+    }
+  }
+  return {
+    blocked_sites: sites,
+    blocked_apps: apps,
+    daily_limit_minutes: int(p.daily_limit_minutes, 0, 1440, 120),
+    start: time(p.start, "07:00"),
+    end: time(p.end, "21:00"),
+    game_quota_minutes: int(p.game_quota_minutes, 0, 1440, 0),
+    blocked_games: games,
+    block_youtube: bool(p.block_youtube, true),
+    block_shorts: bool(p.block_shorts, true),
+    block_gambling: bool(p.block_gambling, true),
+    track_apps: bool(p.track_apps, true),
+  };
+}
+
 function publicDevice(id, dev) {
   return {
     id,
@@ -304,6 +366,8 @@ function publicDevice(id, dev) {
     requests: dev.requests,
     commands: dev.commands,
     has_totp: Boolean(dev.totp),
+    policy: dev.policy || null,
+    policy_version: dev.policy_version || 0,
   };
 }
 
@@ -348,7 +412,10 @@ export default {
         if (b.status && typeof b.status === "object") dev.status = pickStatus(b.status);
         dev.last_seen = Date.now();
         await putDevice(env, auth.id, dev);
-        return json({ commands: dev.commands });
+        const out = { commands: dev.commands };
+        if (dev.policy) out.policy = dev.policy;
+        if (dev.policy_version) out.policy_version = dev.policy_version;
+        return json(out);
       }
 
       // May con tao ma ghep 8 so cho app phu huynh (dung 1 lan, het han sau 10 phut).
@@ -380,9 +447,14 @@ export default {
           dev.totp = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
           await putDevice(env, rec.device_id, dev);
         }
+        const profile = String((b && b.name) || "").trim().slice(0, 60);
+        if (profile) {
+          dev.name = profile;
+          await putDevice(env, rec.device_id, dev);
+        }
         const token = newParentToken();
         await env.NLS_KV.put("ptok:" + (await sha256hex(token)), JSON.stringify({ created: Date.now() }));
-        return json({ token, device_id: rec.device_id, totp: dev.totp });
+        return json({ token, device_id: rec.device_id, totp: dev.totp, name: dev.name });
       }
 
       // Phu huynh dong bo khoa TOTP cu cua may da ghep truoc ban nay (app giu khoa tu luc ghep QR).
@@ -544,6 +616,25 @@ export default {
           if (dev) devices.push(publicDevice(id, dev));
         }
         return json({ devices });
+      }
+
+      // Phu huynh luu chinh sach cho mot may con (lam tu dien thoai).
+      if (m === "POST" && p === "/api/parent/policy") {
+        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const b = await readJson(req);
+        if (!b || !DEVICE_ID_RE.test(b.device_id)) return json({ error: "bad request" }, 400);
+        let policy;
+        try {
+          policy = cleanPolicy(b.policy);
+        } catch (err) {
+          return json({ error: String(err.message) }, 400);
+        }
+        const dev = await getDevice(env, b.device_id);
+        if (!dev) return json({ error: "khong tim thay may" }, 404);
+        dev.policy = policy;
+        dev.policy_version = Date.now();
+        await putDevice(env, b.device_id, dev);
+        return json({ ok: true, policy_version: dev.policy_version });
       }
 
       // Phu huynh gui lenh: cong gio, khoa ngay, hoac tu choi yeu cau.

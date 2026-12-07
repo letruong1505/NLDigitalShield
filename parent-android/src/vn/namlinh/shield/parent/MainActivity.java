@@ -15,13 +15,16 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.CompoundButton;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -31,8 +34,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** App phu huynh: 4 tab (Tong quan, Bao ve, Thong bao, Cai dat). Logic gui lenh va ghep may giu nguyen. */
 public class MainActivity extends Activity {
@@ -594,6 +601,33 @@ public class MainActivity extends Activity {
      * Doc noi dung QR: luu khoa TOTP, khoa go va relay, roi doi ma ghep lay token phu huynh rieng.
      * Khoa khong di qua relay; relay chi thay ma ghep dung mot lan.
      */
+    private String pendingProfileName = "";
+
+    /** Hoi ten ho so (vi du: Bao) truoc khi mo camera quet QR may con. */
+    private void askProfileName() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Ví dụ: Bảo");
+        input.setPadding(dp(16), dp(12), dp(16), dp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("Tên hồ sơ con")
+                .setMessage("Đặt tên để phân biệt các con. Báo cáo và chính sách tách riêng theo tên này.")
+                .setView(input)
+                .setPositiveButton("Quét QR", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        pendingProfileName = input.getText().toString().trim();
+                        if (pendingProfileName.isEmpty()) {
+                            Toast.makeText(MainActivity.this, "Nhập tên hồ sơ trước khi quét", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        startActivityForResult(new Intent(MainActivity.this, QrScanActivity.class), REQ_QR);
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
     private void pairFromPayload(final String payload) {
         final JSONObject data;
         try {
@@ -626,6 +660,7 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject body = new JSONObject();
                     body.put("code", code);
+                    if (!pendingProfileName.isEmpty()) body.put("name", pendingProfileName);
                     String resp = RelayClient.post(relay, "", "/api/parent/pair", body.toString());
                     JSONObject out = new JSONObject(resp);
                     String token = out.optString("token");
@@ -646,6 +681,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
+                        pendingProfileName = "";
                         lastLoad = 0;
                         loadDevices(true);
                     }
@@ -1042,6 +1078,7 @@ public class MainActivity extends Activity {
 
         JSONArray games = sn.optJSONArray("games");
         int gameCount = games == null ? 0 : games.length();
+        final JSONObject policy = d.optJSONObject("policy");
         JSONObject gq = sn.optJSONObject("game_quota");
         boolean quota = gq != null && gq.optInt("limit_minutes") > 0;
         String gameSub = quota
@@ -1050,7 +1087,7 @@ public class MainActivity extends Activity {
         JSONArray hits = sn.optJSONArray("dns_hits");
         int hitCount = hits == null ? 0 : hits.length();
         pageBox.addView(pair(
-                statTile("Game đã cài", String.valueOf(gameCount), gameSub),
+                statTile("Ứng dụng", String.valueOf(gameCount), gameSub),
                 statTile("Web bị chặn", String.valueOf(hitCount), hitCount > 0 ? "trang hôm nay" : "Không có"),
                 0));
 
@@ -1082,9 +1119,9 @@ public class MainActivity extends Activity {
         pageBox.addView(ac);
 
         LinearLayout gc = card(14);
-        gc.addView(title("Game đã cài"));
+        gc.addView(title("Ứng dụng trên máy con"));
         if (gameCount == 0) {
-            gc.addView(muted("Chưa phát hiện game nào."));
+            gc.addView(muted("Chưa có danh sách. Bấm Quét ứng dụng."));
         } else {
             int shown = Math.min(gameCount, MAX_GAME_LINES);
             for (int j = 0; j < shown; j++) {
@@ -1098,16 +1135,22 @@ public class MainActivity extends Activity {
                 row.addView(text(Devices.sourceLabel(g.optString("source")), 12, Theme.muted(this), true));
                 gc.addView(row);
             }
-            if (gameCount > shown) gc.addView(muted("… và " + (gameCount - shown) + " game khác"));
+            if (gameCount > shown) gc.addView(muted("… và " + (gameCount - shown) + " ứng dụng khác"));
         }
         pageBox.addView(gc);
         final String deviceId = d.optString("id");
-        pageBox.addView(actionButton("Quét game ngay", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+        pageBox.addView(actionButton("Chỉnh chính sách", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+            @Override
+            public void run() {
+                showPolicyEditor(d);
+            }
+        })));
+        pageBox.addView(actionButton("Quét ứng dụng", Theme.PRIMARY, 0xFFFFFFFF, true, on(new Action() {
             @Override
             public void run() {
                 sendCommand(deviceId, "scan_games", 0);
             }
-        })));
+        })), matchWrapView(10));
 
         LinearLayout hc = card(14);
         hc.addView(title("Trang web bị chặn hôm nay"));
@@ -1128,6 +1171,282 @@ public class MainActivity extends Activity {
             }
         }
         pageBox.addView(hc);
+    }
+
+    // ---- Chinh sach theo ho so: dien thoai la noi cai dat ----
+
+    private static final int MAX_POLICY_SITES = 100;
+    private static final String HHMM = "^([01]\\d|2[0-3]):[0-5]\\d$";
+    private static final String DOMAIN = "^([a-z0-9-]+\\.)+[a-z]{2,63}$";
+
+    /** "Facebook" -> facebook.com; "https://www.Example.com/abc" -> example.com. Rong neu khong hop le. */
+    static String normalizeSite(String raw) {
+        String s = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        s = s.replaceFirst("^https?://", "").replaceFirst("^www\\.", "");
+        int slash = s.indexOf('/');
+        if (slash >= 0) s = s.substring(0, slash);
+        if (s.isEmpty()) return "";
+        if (!s.contains(".")) s = s.replace(" ", "") + ".com";
+        return s.matches(DOMAIN) ? s : "";
+    }
+
+    private JSONObject snapshotOf(JSONObject d) {
+        JSONObject st = d.optJSONObject("status");
+        return st == null ? null : st.optJSONObject("snapshot");
+    }
+
+    private EditText numberField(LinearLayout parent, String label, int value) {
+        EditText e = field(parent, label, "", String.valueOf(value), false);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        return e;
+    }
+
+    private LinearLayout switchRow(LinearLayout parent, String label, boolean checked, CompoundButton.OnCheckedChangeListener l) {
+        LinearLayout row = hbox();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(4));
+        TextView t = text(label, 15, Theme.text(this), false);
+        t.setLayoutParams(weighted(1f));
+        row.addView(t);
+        Switch sw = new Switch(this);
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener(l);
+        row.addView(sw);
+        parent.addView(row);
+        return row;
+    }
+
+    private void showPolicyEditor(final JSONObject d) {
+        final String deviceId = d.optString("id");
+        final JSONObject p = d.optJSONObject("policy") != null ? d.optJSONObject("policy") : new JSONObject();
+        final JSONObject sn = snapshotOf(d);
+
+        ScrollView scroll = new ScrollView(this);
+        final LinearLayout box = vbox();
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        scroll.addView(box);
+
+        box.addView(sectionLabel("Thời gian"));
+        final EditText limit = numberField(box, "Giới hạn mỗi ngày (phút)", p.optInt("daily_limit_minutes", 120));
+        final EditText start = field(box, "Giờ bắt đầu (HH:MM)", "07:00", p.optString("start", "07:00"), false);
+        final EditText end = field(box, "Giờ kết thúc (HH:MM)", "21:00", p.optString("end", "21:00"), false);
+        final EditText quota = numberField(box, "Giới hạn giờ game (phút, 0 = tắt)", p.optInt("game_quota_minutes", 0));
+
+        box.addView(sectionLabel("Chặn"));
+        final boolean[] flags = {
+            p.optBoolean("block_youtube", true),
+            p.optBoolean("block_shorts", true),
+            p.optBoolean("block_gambling", true),
+            p.optBoolean("track_apps", true),
+        };
+        switchRow(box, "YouTube", flags[0], new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[0] = on; }
+        });
+        switchRow(box, "YouTube Shorts", flags[1], new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[1] = on; }
+        });
+        switchRow(box, "Trang cá độ", flags[2], new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[2] = on; }
+        });
+        switchRow(box, "Ghi thời gian dùng ứng dụng", flags[3], new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[3] = on; }
+        });
+
+        // Trang web bi chan
+        box.addView(sectionLabel("Trang web bị chặn"));
+        final List<String> sites = new ArrayList<>();
+        JSONArray saved = p.optJSONArray("blocked_sites");
+        if (saved != null) for (int i = 0; i < saved.length(); i++) sites.add(saved.optString(i));
+        final LinearLayout siteBox = vbox();
+        box.addView(siteBox);
+        drawSites(siteBox, sites);
+        box.addView(actionButton("+ Thêm trang web", Theme.PRIMARY, 0xFFFFFFFF, true, on(new Action() {
+            @Override
+            public void run() {
+                askSite(siteBox, sites);
+            }
+        })), matchWrapView(8));
+        box.addView(muted("Gõ tên như \"Facebook\" để chặn facebook.com. Chỉ chặn trên Chrome và Edge."));
+
+        // Ung dung tren may con
+        box.addView(sectionLabel("Ứng dụng trên máy con"));
+        final Set<String> blockedApps = new LinkedHashSet<>();
+        JSONArray savedApps = p.optJSONArray("blocked_apps");
+        if (savedApps != null) for (int i = 0; i < savedApps.length(); i++) blockedApps.add(savedApps.optString(i));
+        final List<JSONObject> known = new ArrayList<>();
+        JSONArray games = sn == null ? null : sn.optJSONArray("games");
+        if (games != null) {
+            Set<String> seen = new LinkedHashSet<>();
+            for (int i = 0; i < games.length(); i++) {
+                JSONObject g = games.optJSONObject(i);
+                String exe = g == null ? "" : g.optString("exe");
+                if (!exe.isEmpty() && seen.add(exe.toLowerCase(Locale.ROOT))) known.add(g);
+            }
+        }
+        final EditText search = field(box, "", "Tìm ứng dụng…", "", false);
+        final LinearLayout appBox = vbox();
+        box.addView(appBox);
+        final Runnable[] redraw = new Runnable[1];
+        redraw[0] = new Runnable() {
+            @Override
+            public void run() {
+                drawApps(appBox, known, blockedApps, search.getText().toString().trim().toLowerCase(Locale.ROOT), redraw[0]);
+            }
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { redraw[0].run(); }
+            @Override public void afterTextChanged(Editable e) { }
+        });
+        redraw[0].run();
+        box.addView(muted("Bật công tắc để chặn. Ứng dụng đang chạy sẽ bị đóng. Danh sách cập nhật khi bấm Quét ứng dụng."));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Chính sách: " + d.optString("name", "Máy con"))
+                .setView(scroll)
+                .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        try {
+                            JSONObject pol = new JSONObject();
+                            pol.put("daily_limit_minutes", Integer.parseInt(limit.getText().toString().trim()));
+                            String st = start.getText().toString().trim();
+                            String en = end.getText().toString().trim();
+                            if (!st.matches(HHMM) || !en.matches(HHMM)) {
+                                Toast.makeText(MainActivity.this, "Giờ phải theo dạng HH:MM", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            pol.put("start", st);
+                            pol.put("end", en);
+                            pol.put("game_quota_minutes", Integer.parseInt(quota.getText().toString().trim().isEmpty() ? "0" : quota.getText().toString().trim()));
+                            pol.put("block_youtube", flags[0]);
+                            pol.put("block_shorts", flags[1]);
+                            pol.put("block_gambling", flags[2]);
+                            pol.put("track_apps", flags[3]);
+                            pol.put("blocked_sites", new JSONArray(sites));
+                            pol.put("blocked_apps", new JSONArray(new ArrayList<>(blockedApps)));
+                            savePolicy(deviceId, pol);
+                        } catch (Exception e) {
+                            Toast.makeText(MainActivity.this, "Số liệu không hợp lệ", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    private void drawSites(final LinearLayout box, final List<String> sites) {
+        box.removeAllViews();
+        if (sites.isEmpty()) {
+            box.addView(muted("Chưa chặn trang web nào."));
+            return;
+        }
+        for (final String site : new ArrayList<>(sites)) {
+            LinearLayout row = hbox();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(4));
+            TextView t = text(site, 15, Theme.text(this), false);
+            t.setTypeface(Typeface.MONOSPACE);
+            t.setLayoutParams(weighted(1f));
+            row.addView(t);
+            TextView x = text("Bỏ chặn", 13, Theme.DANGER, true);
+            x.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    sites.remove(site);
+                    drawSites(box, sites);
+                }
+            });
+            row.addView(x);
+            box.addView(row);
+        }
+    }
+
+    private void askSite(final LinearLayout siteBox, final List<String> sites) {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Ví dụ: Facebook");
+        input.setPadding(dp(16), dp(12), dp(16), dp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("Thêm trang web bị chặn")
+                .setView(input)
+                .setPositiveButton("Thêm", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        String site = normalizeSite(input.getText().toString());
+                        if (site.isEmpty()) {
+                            Toast.makeText(MainActivity.this, "Tên trang không hợp lệ", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (sites.contains(site)) return;
+                        if (sites.size() >= MAX_POLICY_SITES) {
+                            Toast.makeText(MainActivity.this, "Tối đa " + MAX_POLICY_SITES + " trang", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        sites.add(site);
+                        drawSites(siteBox, sites);
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    private void drawApps(final LinearLayout box, List<JSONObject> known, final Set<String> blocked,
+                          String filter, final Runnable redraw) {
+        box.removeAllViews();
+        int shown = 0;
+        for (JSONObject g : known) {
+            final String exe = g.optString("exe");
+            String name = g.optString("name", exe);
+            if (!filter.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(filter)
+                    && !exe.toLowerCase(Locale.ROOT).contains(filter)) continue;
+            boolean on = false;
+            for (String b : blocked) if (b.equalsIgnoreCase(exe)) on = true;
+            final boolean wasOn = on;
+            switchRow(box, name + "  ·  " + exe, on, new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton b, boolean checked) {
+                    if (checked) {
+                        blocked.add(exe);
+                    } else {
+                        for (String x : new ArrayList<>(blocked)) if (x.equalsIgnoreCase(exe)) blocked.remove(x);
+                    }
+                }
+            });
+            shown++;
+        }
+        if (shown == 0) box.addView(muted(known.isEmpty()
+                ? "Chưa có danh sách ứng dụng. Bấm Quét ứng dụng trên trang này."
+                : "Không tìm thấy ứng dụng khớp."));
+    }
+
+    private void savePolicy(final String deviceId, final JSONObject pol) {
+        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+        final String token = prefs().getString(KEY_TOKEN, "");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String msg;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("device_id", deviceId);
+                    body.put("policy", pol);
+                    RelayClient.post(relay, token, "/api/parent/policy", body.toString());
+                    msg = "Đã lưu chính sách. Máy con sẽ nhận trong vài phút.";
+                } catch (Exception e) {
+                    msg = "Lưu thất bại: " + e.getMessage();
+                }
+                final String text = msg;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
+                        lastLoad = 0;
+                        loadDevices(true);
+                    }
+                });
+            }
+        }).start();
     }
 
     // ---- Tab Thong bao ----
@@ -1195,7 +1514,7 @@ public class MainActivity extends Activity {
         pc.addView(actionButton("Quét QR để ghép máy", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
             @Override
             public void run() {
-                startActivityForResult(new Intent(MainActivity.this, QrScanActivity.class), REQ_QR);
+                askProfileName();
             }
         })), matchWrapView(12));
         pageBox.addView(pc);

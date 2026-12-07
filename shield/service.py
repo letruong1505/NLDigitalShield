@@ -61,9 +61,9 @@ def _emergency_handlers(data_dir):
 
 
 def _scan_games_now(data_dir):
-    """Phu huynh bam Quet game ngay: quet va day danh sach moi len relay o lan dong bo tiep theo."""
+    """Phu huynh bam Quet ung dung: quet va day danh sach moi len relay o lan dong bo tiep theo."""
     try:
-        SN.save_games(data_dir, GS.game_list())
+        SN.save_games(data_dir, GS.app_list())
         logging.info("Phu huynh yeu cau quet game")
         return True
     except Exception:
@@ -95,6 +95,7 @@ def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
         }
         commands = client.sync(rstatus, pending_acks)
         state = R.load_state(state_path)
+        _apply_remote_policy(data_dir, client.last_response, state)
         new_acks = R.apply_commands(commands, state, usage, today, W.lock_screen, logging.info,
                                     handlers=_emergency_handlers(data_dir))
         R.save_state(state_path, state)
@@ -106,6 +107,22 @@ def _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks):
     except R.RemoteError as e:
         logging.warning("Khong dong bo duoc voi relay: %s", e)
         return pending_acks
+
+
+def _apply_remote_policy(data_dir, resp, state):
+    """Ap chinh sach moi tu dien thoai. Chi ap khi phien ban moi hon phien ban da ap."""
+    policy = resp.get("policy")
+    version = int(resp.get("policy_version") or 0)
+    if not policy or version <= int(state.get("policy_version") or 0):
+        return
+    cfg_path = os.path.join(data_dir, "config.json")
+    try:
+        new = R.policy_to_config(C.load(cfg_path), policy)
+        C.save(cfg_path, C.validate(new))
+        state["policy_version"] = version
+        logging.info("Da ap chinh sach tu dien thoai (phien ban %s)", version)
+    except (ValueError, OSError) as ex:
+        logging.warning("Khong ap duoc chinh sach tu dien thoai: %s", ex)
 
 
 def _sync_policy(data_dir, cfg):
@@ -251,7 +268,7 @@ def run(data_dir: str, once: bool = False) -> None:
             if time.time() - game_state.get("games_at", 0) >= 300:
                 game_state["games_at"] = time.time()
                 try:
-                    SN.save_games(data_dir, GS.game_list())
+                    SN.save_games(data_dir, GS.app_list())
                 except Exception:
                     logging.exception("Quet game that bai")
 

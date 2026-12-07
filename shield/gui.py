@@ -364,7 +364,7 @@ class App(ctk.CTk):
 
             def scan_now():
                 try:
-                    games = GS.game_list()
+                    games = GS.app_list()
                     SN.save_games(self.base, games)
                     scan_msg.configure(text=f"Đã quét: {len(games)} game.", text_color=OK)
                 except Exception as ex:

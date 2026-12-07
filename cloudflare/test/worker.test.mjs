@@ -336,3 +336,69 @@ test("lenh scan_games duoc phu huynh gui va xep hang cho may con", async () => {
   const r = await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "scan_games" } });
   assert.equal(r.status, 200);
 });
+
+test("chinh sach: phu huynh luu, may con nhan qua sync, dat ten ho so khi ghep", async () => {
+  const env = await setup();
+  // Phu huynh tao ma ghep tu may con, quet bang dien thoai va dat ten ho so.
+  const code = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(code.status, 200);
+  const paired = await call(env, "POST", "/api/parent/pair", { body: { code: code.data.code, name: "Bảo" } });
+  assert.equal(paired.status, 200);
+  assert.equal(paired.data.name, "Bảo");
+  const token = paired.data.token;
+
+  const saved = await call(env, "POST", "/api/parent/policy", {
+    token, body: { device_id: DEV, policy: { daily_limit_minutes: 90, start: "08:00", end: "20:30", blocked_games: ["Minecraft", "minecraft", " Roblox "] } },
+  });
+  assert.equal(saved.status, 200);
+
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(sync.data.policy.daily_limit_minutes, 90);
+  assert.equal(sync.data.policy.start, "08:00");
+  assert.deepEqual(sync.data.policy.blocked_games, ["Minecraft", "Roblox"]);
+  assert.equal(sync.data.policy.block_youtube, true);
+  assert.ok(sync.data.policy_version > 0);
+});
+
+test("chinh sach: gia tri khong hop le bi tu choi", async () => {
+  const env = await setup();
+  const bad = [
+    { daily_limit_minutes: -1 },
+    { daily_limit_minutes: 9999 },
+    { start: "25:00" },
+    { blocked_games: "Minecraft" },
+    { blocked_games: Array.from({ length: 301 }, (_, i) => "g" + i) },
+  ];
+  for (const policy of bad) {
+    const r = await call(env, "POST", "/api/parent/policy", { token: PARENT, body: { device_id: DEV, policy } });
+    assert.equal(r.status, 400, JSON.stringify(policy));
+  }
+});
+
+test("chinh sach: may con khong gui duoc, va khong co token thi bi tu choi", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/parent/policy", { body: { device_id: DEV, policy: {} } });
+  assert.equal(r.status, 401);
+  const fake = await call(env, "POST", "/api/parent/policy", { device: DEV, secret: SECRET, body: { device_id: DEV, policy: {} } });
+  assert.equal(fake.status, 401);
+});
+
+test("chinh sach: chan trang web va ung dung; ten sai bi tu choi", async () => {
+  const env = await setup();
+  const ok = await call(env, "POST", "/api/parent/policy", {
+    token: PARENT, body: { device_id: DEV, policy: { blocked_sites: ["Facebook.com", "facebook.com"], blocked_apps: ["Minecraft.Launcher.exe", "roblox player.exe"] } },
+  });
+  assert.equal(ok.status, 200);
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.deepEqual(sync.data.policy.blocked_sites, ["facebook.com"]);
+  assert.deepEqual(sync.data.policy.blocked_apps, ["Minecraft.Launcher.exe", "roblox player.exe"]);
+  for (const policy of [
+    { blocked_sites: ["khong dau cham"] },
+    { blocked_sites: ["a b.com"] },
+    { blocked_apps: ["explorer"] },
+    { blocked_apps: ["../evil.exe"] },
+  ]) {
+    const r = await call(env, "POST", "/api/parent/policy", { token: PARENT, body: { device_id: DEV, policy } });
+    assert.equal(r.status, 400, JSON.stringify(policy));
+  }
+});

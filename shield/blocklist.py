@@ -41,6 +41,7 @@ def domains_for(cfg: dict, data_dir: str, limit: int = MAX_POLICY_ENTRIES) -> li
         domains += YOUTUBE_DOMAINS
     elif cfg.get("block_shorts", True):
         domains += SHORTS_PATHS
+    domains += [d for d in cfg.get("blocked_sites", []) if isinstance(d, str)]
     domains += read_domains(os.path.join(data_dir, EXTRA_FILE))
     if cfg.get("block_gambling", True):
         domains += read_domains(os.path.join(HERE, "data", "gambling.txt"))
