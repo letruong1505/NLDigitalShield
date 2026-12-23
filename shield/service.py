@@ -118,9 +118,9 @@ def _apply_remote_policy(data_dir, resp, state):
     cfg_path = os.path.join(data_dir, "config.json")
     try:
         new = R.policy_to_config(C.load(cfg_path), policy)
-        C.save(cfg_path, C.validate(new))
+        how = C.save_or_queue(cfg_path, C.validate(new))
         state["policy_version"] = version
-        logging.info("Da ap chinh sach tu dien thoai (phien ban %s)", version)
+        logging.info("Da nhan chinh sach tu dien thoai (phien ban %s, %s)", version, how)
     except (ValueError, OSError) as ex:
         logging.warning("Khong ap duoc chinh sach tu dien thoai: %s", ex)
 
@@ -207,7 +207,11 @@ def _tracking_tick(data_dir, cfg, today, state):
                 logging.info("Ten mien trong danh sach da duoc phan giai: %d muc", len(set(found)))
 
 
-def run(data_dir: str, once: bool = False) -> None:
+def run(data_dir: str, once: bool = False, reason: str = "Đang chạy") -> None:
+    from . import accounts as A
+    from . import health as H
+    user = A.current_user()
+    last_hb = 0.0
     cfg_path = os.path.join(data_dir, "config.json")
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
     last_lock = 0.0
@@ -278,6 +282,10 @@ def run(data_dir: str, once: bool = False) -> None:
                 pending_acks = _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks)
         except Exception:
             logging.exception("Loi trong vong lap")
+
+        if time.time() - last_hb >= 30:
+            last_hb = time.time()
+            H.write(data_dir, H.USER_FILE, {"running": True, "user": user, "reason": reason})
 
         if once:
             break

@@ -1,8 +1,8 @@
 ; Bo cai Nam Linh Digital (Inno Setup 6).
-; Build: ISCC.exe /DMyAppVersion=1.4.0 installer\NamLinhShield.iss  (file exe phai nam o dist\NamLinhShield.exe)
+; Build: ISCC.exe /DMyAppVersion=1.5.0 installer\NamLinhShield.iss  (file exe phai nam o dist\NamLinhShield.exe)
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.4.0"
+  #define MyAppVersion "1.5.0"
 #endif
 
 [Setup]
@@ -42,10 +42,15 @@ Name: "{group}\Nam Linh Digital"; Filename: "{app}\NamLinhShield.exe"
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NamLinhShield"; ValueData: """{app}\NamLinhShield.exe"" run"; Flags: uninsdeletevalue
 
 [Run]
+; Bat giam sat ngay trong tai khoan dang dang nhap (quyen thuong, khong phai quyen cua trinh cai dat).
+Filename: "{app}\NamLinhShield.exe"; Parameters: "run"; Flags: nowait runasoriginaluser runhidden
 Filename: "{app}\NamLinhShield.exe"; Description: "Mo cai dat ban dau"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
+; Xoa tac vu truoc de lop he thong khong tu chay lai, roi dung tien trinh, roi go file hosts va chinh sach.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldSystem"; Flags: runhidden; RunOnceId: "DropSystemTask"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM NamLinhShield.exe"; Flags: runhidden; RunOnceId: "StopAgent"
+Filename: "{app}\NamLinhShield.exe"; Parameters: "cleanup-machine"; Flags: runhidden waituntilterminated; RunOnceId: "CleanupMachine"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldUninstall"; Flags: runhidden; RunOnceId: "DropUninstallTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldWatch"; Flags: runhidden; RunOnceId: "DropWatchTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN NamLinhShieldLogon"; Flags: runhidden; RunOnceId: "DropLogonTask"
@@ -94,12 +99,27 @@ begin
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+// Lop bao ve he thong (v1.5): chay quyen SYSTEM, moi phut kiem tra va chay lai neu da dung.
+// Ghi file hosts + chinh sach Chrome/Edge moi khi danh sach doi, dong game, khoa may khi het gio.
+procedure CreateSystemTask();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\schtasks.exe'),
+       '/Create /F /TN NamLinhShieldSystem /SC MINUTE /MO 1 /RU SYSTEM /RL HIGHEST ' +
+       '/TR "\"' + ExpandConstant('{app}\NamLinhShield.exe') + '\" system-agent"',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\schtasks.exe'), '/Run /TN NamLinhShieldSystem',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
     CreateUninstallTask();
     CreateWatchdogTasks();
+    CreateSystemTask();
   end;
 end;
 
