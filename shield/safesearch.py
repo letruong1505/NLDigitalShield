@@ -22,7 +22,9 @@ def host_overrides(cfg: dict) -> list:
     """Cac cap (ip, ten mien) ghi vao hosts. YouTube bi chan han thi khong can tro sang ban an toan."""
     if not cfg.get("safe_search", True):
         return []
-    out = [(GOOGLE_SAFE_IP, h) for h in GOOGLE_HOSTS] + [(BING_STRICT_IP, h) for h in BING_HOSTS]
+    # Bing (cua Microsoft) khong ghi vao hosts: Windows Defender co the coi viec tro ten mien Microsoft
+    # trong hosts la doc hai va xoa ca file. Edge da bat Bing an toan bang chinh sach ForceBingSafeSearch.
+    out = [(GOOGLE_SAFE_IP, h) for h in GOOGLE_HOSTS]
     if not cfg.get("block_youtube", True) and not cfg.get("block_video", False):
         out += [(YOUTUBE_MODERATE_IP, h) for h in YOUTUBE_HOSTS]
     return out

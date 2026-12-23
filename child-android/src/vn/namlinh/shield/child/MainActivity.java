@@ -180,6 +180,7 @@ public class MainActivity extends Activity {
         if (!adm) button("Bật chống gỡ cài đặt", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                st.pauseFor(5 * 60 * 1000L); // man hinh cai dat co ten app, khong de Tro nang chan
                 Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
                 i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
                 i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
@@ -193,6 +194,7 @@ public class MainActivity extends Activity {
         if (!bat) button("Cho phép chạy nền", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                st.pauseFor(5 * 60 * 1000L);
                 Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                 i.setData(Uri.parse("package:" + getPackageName()));
                 try { startActivity(i); } catch (Exception e) { toast("Máy này không có mục này"); }

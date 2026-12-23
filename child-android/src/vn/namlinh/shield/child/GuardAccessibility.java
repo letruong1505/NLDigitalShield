@@ -31,6 +31,8 @@ import org.json.JSONObject;
  */
 public class GuardAccessibility extends AccessibilityService {
     static volatile boolean enabled = false;
+    /** Cua so dang o tren cung (ke ca app Nam Linh), dung de quyet dinh hien man hinh het gio. */
+    static volatile String topPackage = "";
     private static GuardAccessibility instance;
     private View overlay;
     private TextView overlayText;
@@ -74,8 +76,9 @@ public class GuardAccessibility extends AccessibilityService {
         int t = e.getEventType();
         String pkg = e.getPackageName().toString();
         if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (!pkg.equals("com.android.systemui") && !pkg.equals(getPackageName())) {
-                GuardService.currentPackage = pkg;
+            if (!pkg.equals("com.android.systemui")) {
+                topPackage = pkg;
+                if (!pkg.equals(getPackageName())) GuardService.currentPackage = pkg;
             }
             decide(pkg);
         } else if (t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && SETTINGS.contains(pkg)) {
@@ -117,8 +120,9 @@ public class GuardAccessibility extends AccessibilityService {
     private void update() {
         if (st == null) return;
         String state = st.state();
+        String top = topPackage;
         boolean block = !st.paused() && !Rules.OK.equals(state)
-                && !ALWAYS_ALLOWED.contains(GuardService.currentPackage);
+                && !ALWAYS_ALLOWED.contains(top) && !top.equals(getPackageName());
         if (block) showOverlay(state); else hideOverlay();
     }
 
@@ -158,7 +162,7 @@ public class GuardAccessibility extends AccessibilityService {
         call.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                GuardService.currentPackage = "com.android.dialer";
+                topPackage = "com.android.dialer";
                 hideOverlay();
                 Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:"));
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -166,6 +170,19 @@ public class GuardAccessibility extends AccessibilityService {
             }
         });
         box.addView(call);
+        Button app = new Button(this);
+        app.setText("Mở Nam Linh Digital (phụ huynh)");
+        app.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                topPackage = getPackageName();
+                hideOverlay();
+                Intent i = new Intent(GuardAccessibility.this, MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            }
+        });
+        box.addView(app);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
