@@ -6,6 +6,10 @@ on:
     paths:
       - "parent-android/**"
       - ".github/workflows/build-android.yml"
+  pull_request:
+    paths:
+      - "parent-android/**"
+      - ".github/workflows/build-android.yml"
   workflow_dispatch:
 
 jobs:

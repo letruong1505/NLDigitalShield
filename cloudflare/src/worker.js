@@ -282,6 +282,22 @@ function pickSnapshot(sn) {
     game_quota: { limit_minutes: num(gq.limit_minutes), used_minutes: num(gq.used_minutes) },
     games: list(sn.games, 300, (g) => ({ name: str(g.name, 120), source: str(g.source, 20), exe: str(g.exe, 120) })),
     current_app: sn.current_app && sn.current_app.name ? { name: str(sn.current_app.name, 120) } : null,
+    // v1.5: dien thoai Android cua con gui vi tri gan nhat (lam tron ~1 m) va nen tang.
+    location: pickLocation(sn.location),
+    platform: sn.platform === "android" ? "android" : "windows",
+  };
+}
+
+function pickLocation(l) {
+  if (!l || typeof l !== "object") return null;
+  const lat = Number(l.lat);
+  const lng = Number(l.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return {
+    lat: Math.round(lat * 1e5) / 1e5,
+    lng: Math.round(lng * 1e5) / 1e5,
+    acc: Math.max(0, Math.min(100000, Math.round(Number(l.acc) || 0))),
+    at: String(l.at == null ? "" : l.at).slice(0, 20),
   };
 }
 

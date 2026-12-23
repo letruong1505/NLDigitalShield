@@ -145,6 +145,22 @@ test("snapshot duoc lam sach va gioi han, parent doc duoc", async () => {
   assert.equal(snap.extra_field, undefined);
 });
 
+test("vi tri tu dien thoai cua con duoc lam sach, sai thi bo", async () => {
+  const env = await setup();
+  const send = (location) => call(env, "POST", "/api/device/sync", {
+    device: DEV, secret: SECRET,
+    body: { status: { date: "2026-12-24", state: "ok", snapshot: { location, platform: "android" } } },
+  });
+  await send({ lat: 18.6796123, lng: 105.6813456, acc: 23.4, at: "08:15 24/12", extra: 1 });
+  let list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  let snap = list.data.devices[0].status.snapshot;
+  assert.deepEqual(snap.location, { lat: 18.67961, lng: 105.68135, acc: 23, at: "08:15 24/12" });
+  assert.equal(snap.platform, "android");
+  await send({ lat: 999, lng: 1 });
+  list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(list.data.devices[0].status.snapshot.location, null);
+});
+
 test("ghep QR: may con tao ma, app doi ma lay token rieng, ma dung mot lan", async () => {
   const env = await setup();
   const pc = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: SECRET });

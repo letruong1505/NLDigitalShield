@@ -636,6 +636,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Mã QR không đúng định dạng", Toast.LENGTH_LONG).show();
             return;
         }
+        if ("nls-child".equals(data.optString("t"))) {
+            addChildPhone(data);
+            return;
+        }
         if (data.optInt("v") != 1) {
             Toast.makeText(this, "Mã QR không phải của Nam Linh Digital", Toast.LENGTH_LONG).show();
             return;
@@ -675,6 +679,54 @@ public class MainActivity extends Activity {
                     message = "Đã ghép điện thoại. Có thể bắt đầu theo dõi.";
                 } catch (Exception e) {
                     message = "Ghép thất bại: " + e.getMessage() + ". Tạo mã QR mới trên máy con.";
+                }
+                final String text = message;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
+                        pendingProfileName = "";
+                        lastLoad = 0;
+                        loadDevices(true);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /**
+     * Them dien thoai cua con (app Nam Linh Digital tren Android). QR chua ma may va khoa bi mat do
+     * dien thoai cua con tao; app phu huynh dung token da co de dang ky may nay voi relay.
+     */
+    private void addChildPhone(final JSONObject data) {
+        final String token = prefs().getString(KEY_TOKEN, "");
+        final String relay = data.optString("relay", prefs().getString(KEY_RELAY, DEFAULT_RELAY));
+        final String id = data.optString("device_id");
+        final String secret = data.optString("secret");
+        if (token.isEmpty()) {
+            Toast.makeText(this, "Hãy ghép một máy tính của con trước (quét QR trên máy tính), rồi mới thêm điện thoại.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!id.matches("dev-[a-f0-9]{12}") || secret.length() < 32 || !relay.startsWith("https://")) {
+            Toast.makeText(this, "Mã QR điện thoại của con không hợp lệ", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String name = pendingProfileName.isEmpty() ? "Điện thoại của con" : pendingProfileName + " (điện thoại)";
+        headerSub.setText("Đang thêm điện thoại của con...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String message;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("device_id", id);
+                    body.put("secret", secret);
+                    body.put("name", name);
+                    RelayClient.post(relay, token, "/api/device/register", body.toString());
+                    message = "Đã thêm " + name + ". Điện thoại của con sẽ báo Đã liên kết trong vài giây.";
+                } catch (Exception e) {
+                    message = "Thêm điện thoại thất bại: " + e.getMessage();
                 }
                 final String text = message;
                 runOnUiThread(new Runnable() {
@@ -1118,6 +1170,25 @@ public class MainActivity extends Activity {
         }
         pageBox.addView(ac);
 
+        final JSONObject loc = sn.optJSONObject("location");
+        if (loc != null && loc.has("lat") && loc.has("lng")) {
+            LinearLayout lc = card(14);
+            lc.addView(title("Vị trí gần nhất"));
+            lc.addView(muted("Lúc " + loc.optString("at") + ", sai số khoảng " + loc.optInt("acc") + " m"));
+            lc.addView(actionButton("Mở bản đồ", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+                @Override
+                public void run() {
+                    String q = loc.optDouble("lat") + "," + loc.optDouble("lng");
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:" + q + "?q=" + q)));
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "Máy chưa có ứng dụng bản đồ", Toast.LENGTH_LONG).show();
+                    }
+                }
+            })), matchWrapView(8));
+            pageBox.addView(lc);
+        }
+
         LinearLayout gc = card(14);
         gc.addView(title("Ứng dụng trên máy con"));
         if (gameCount == 0) {
@@ -1510,7 +1581,8 @@ public class MainActivity extends Activity {
 
         pageBox.addView(sectionLabel("Ghép điện thoại"));
         LinearLayout pc = card(0);
-        pc.addView(muted("Mở trang Phụ huynh trên máy con và quét mã QR để ghép. Không cần nhập gì."));
+        pc.addView(muted("Máy tính của con: mở trang Phụ huynh trên máy và quét mã QR. "
+                + "Điện thoại của con: cài Nam Linh Digital, vào Cài đặt phụ huynh rồi quét mã QR ở mục Liên kết."));
         pc.addView(actionButton("Quét QR để ghép máy", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
             @Override
             public void run() {
