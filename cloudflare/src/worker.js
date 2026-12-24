@@ -206,13 +206,46 @@ async function sha256hex(text) {
 const PAIR_TTL_MS = 10 * 60 * 1000;
 const PAIR_CODE_RE = /^[0-9]{8}$/;
 
-// Phu huynh: token chung (PARENT_TOKEN) hoac token cap rieng khi ghep bang QR (luu bang hash).
-async function isParent(req, env) {
+
+// ---- Gia dinh (v1.5): moi phu huynh chi thay may cua gia dinh minh, khong can dang ky ----
+// Lan dau phu huynh quet QR cua may con: relay tao mot gia dinh moi va cap token rieng.
+// Quet them may khac bang app da co token: may moi vao cung gia dinh. Phu huynh thu hai vao
+// gia dinh bang ma moi (invite). Token cu (truoc 1.5) va may chua co gia dinh thuoc gia dinh "legacy".
+// PARENT_TOKEN (token chung cua chu he thong) la quan tri, thay moi may.
+const LEGACY_FAMILY = "legacy";
+const INVITE_TTL_MS = 10 * 60 * 1000;
+
+async function parentAuth(req, env) {
   const t = bearer(req);
-  if (!t) return false;
-  if (env.PARENT_TOKEN && t === env.PARENT_TOKEN) return true;
+  if (!t) return null;
+  if (env.PARENT_TOKEN && t === env.PARENT_TOKEN) return { admin: true, family: null };
   const rec = await env.NLS_KV.get("ptok:" + (await sha256hex(t)), "json");
-  return Boolean(rec);
+  if (!rec) return null;
+  return { admin: false, family: rec.family || LEGACY_FAMILY };
+}
+
+function familyOf(dev) {
+  return dev.family || LEGACY_FAMILY;
+}
+
+function canSee(pa, dev) {
+  return Boolean(pa && dev && (pa.admin || familyOf(dev) === pa.family));
+}
+
+async function issueParentToken(env, family) {
+  const token = newParentToken();
+  await env.NLS_KV.put("ptok:" + (await sha256hex(token)), JSON.stringify({ created: Date.now(), family }));
+  return token;
+}
+
+// Gioi han so lan goi moi gio theo IP (chong do ma).
+async function overLimit(req, env, prefix, max) {
+  const ip = req.headers.get("cf-connecting-ip") || "local";
+  const key = prefix + ":" + (await sha256hex(ip));
+  const n = Number(await env.NLS_KV.get(key)) || 0;
+  if (n >= max) return true;
+  await env.NLS_KV.put(key, String(n + 1), { expirationTtl: 3600 });
+  return false;
 }
 
 const RESET_TTL_MS = 10 * 60 * 1000;
@@ -405,13 +438,18 @@ export default {
 
       // Phu huynh ghep may: gui device_id + secret (secret do may con tao ra).
       if (m === "POST" && p === "/api/device/register") {
-        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
         if (!b || !DEVICE_ID_RE.test(b.device_id) || typeof b.secret !== "string" || b.secret.length < 32) {
           return json({ error: "bad request" }, 400);
         }
         const existing = await getDevice(env, b.device_id);
+        if (existing && existing.claimed !== false && !canSee(pa, existing)) {
+          return json({ error: "may thuoc gia dinh khac" }, 403);
+        }
         const dev = {
+          family: pa.admin ? (existing ? existing.family : undefined) : pa.family,
           name: String(b.name || "May con").slice(0, 60),
           secret_hash: await sha256hex(b.secret),
           status: existing ? existing.status : null,
@@ -433,11 +471,7 @@ export default {
         if (!b || !DEVICE_ID_RE.test(b.device_id) || typeof b.secret !== "string" || b.secret.length < 32) {
           return json({ error: "bad request" }, 400);
         }
-        const ip = req.headers.get("cf-connecting-ip") || "local";
-        const rlKey = "enr:" + (await sha256hex(ip));
-        const n = Number(await env.NLS_KV.get(rlKey)) || 0;
-        if (n >= ENROLL_PER_HOUR) return json({ error: "thu lai sau" }, 429);
-        await env.NLS_KV.put(rlKey, String(n + 1), { expirationTtl: 3600 });
+        if (await overLimit(req, env, "enr", ENROLL_PER_HOUR)) return json({ error: "thu lai sau" }, 429);
         if (await getDevice(env, b.device_id)) return json({ error: "may da ton tai" }, 409);
         await putDevice(env, b.device_id, {
           name: String(b.name || "Dien thoai cua con").slice(0, 60),
@@ -490,10 +524,13 @@ export default {
         await env.NLS_KV.delete("pair:" + code);
         const dev = await getDevice(env, rec.device_id);
         if (!dev) return json({ error: "khong tim thay may" }, 404);
-        if (dev.claimed === false) {
-          dev.claimed = true; // phu huynh nhan may tu dang ky: luu lau dai va dua vao danh sach
-          await putDevice(env, rec.device_id, dev);
-        }
+        // App da co token: may vao gia dinh cua app. Chua co (lan dau, hoac mat dien thoai): gia dinh moi.
+        // Ma QR chi hien trong phan phu huynh cua may con (can mat khau/PIN), nen nguoi quet la phu huynh.
+        const caller = await parentAuth(req, env);
+        const family = caller && !caller.admin ? caller.family : "fam-" + randomHex(12);
+        dev.family = family;
+        dev.claimed = true; // may tu dang ky: luu lau dai va dua vao danh sach
+        await putDevice(env, rec.device_id, dev);
         if (!dev.totp) {
           dev.totp = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
           await putDevice(env, rec.device_id, dev);
@@ -503,21 +540,46 @@ export default {
           dev.name = profile;
           await putDevice(env, rec.device_id, dev);
         }
-        const token = newParentToken();
-        await env.NLS_KV.put("ptok:" + (await sha256hex(token)), JSON.stringify({ created: Date.now() }));
-        return json({ token, device_id: rec.device_id, totp: dev.totp, name: dev.name });
+        const token = await issueParentToken(env, family);
+        return json({ token, device_id: rec.device_id, totp: dev.totp, name: dev.name, family_new: !(caller && !caller.admin) });
+      }
+
+      // Phu huynh tao ma moi (8 so, dung 1 lan, 10 phut) de nguoi than vao cung gia dinh.
+      if (m === "POST" && p === "/api/parent/invite") {
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
+        if (pa.admin) return json({ error: "token quan tri khong co gia dinh" }, 400);
+        let code = newPairCode();
+        while (await env.NLS_KV.get("inv:" + code)) code = newPairCode();
+        await env.NLS_KV.put("inv:" + code, JSON.stringify({ family: pa.family, exp: Date.now() + INVITE_TTL_MS }),
+          { expirationTtl: INVITE_TTL_MS / 1000 });
+        return json({ code, expires_in: INVITE_TTL_MS / 1000 });
+      }
+
+      // Nguoi than nhap/quet ma moi: nhan token rieng trong cung gia dinh.
+      if (m === "POST" && p === "/api/parent/join") {
+        if (await overLimit(req, env, "join", 30)) return json({ error: "thu lai sau" }, 429);
+        const b = await readJson(req);
+        const code = String((b && b.code) || "").trim();
+        if (!PAIR_CODE_RE.test(code)) return json({ error: "ma khong hop le" }, 400);
+        const rec = await env.NLS_KV.get("inv:" + code, "json");
+        if (!rec || Date.now() > rec.exp) return json({ error: "ma sai hoac da het han" }, 404);
+        await env.NLS_KV.delete("inv:" + code);
+        const token = await issueParentToken(env, rec.family);
+        return json({ token });
       }
 
       // Phu huynh dong bo khoa TOTP cu cua may da ghep truoc ban nay (app giu khoa tu luc ghep QR).
       if (m === "POST" && p === "/api/parent/totp-sync") {
-        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
         const totp = String((b && b.totp) || "").toUpperCase();
         if (!b || !DEVICE_ID_RE.test(b.device_id) || !B32_RE.test(totp)) {
           return json({ error: "bad request" }, 400);
         }
         const dev = await getDevice(env, b.device_id);
-        if (!dev) return json({ error: "khong tim thay may" }, 404);
+        if (!canSee(pa, dev)) return json({ error: "khong tim thay may" }, 404);
         dev.totp = totp;
         await putDevice(env, b.device_id, dev);
         return json({ ok: true });
@@ -626,13 +688,15 @@ export default {
 
       // Phu huynh xem cac yeu cau dat lai mat khau dang cho.
       if (m === "GET" && p === "/api/parent/reset-requests") {
-        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
         const now = Date.now();
         const requests = [];
         for (const id of await getDeviceIds(env)) {
           const rec = await env.NLS_KV.get("reset:" + id, "json");
           if (!rec || rec.status !== "pending" || now >= rec.expires) continue;
           const dev = await getDevice(env, id);
+          if (!canSee(pa, dev)) continue;
           requests.push({
             device_id: id,
             device_name: dev ? dev.name : id,
@@ -645,9 +709,11 @@ export default {
 
       // Phu huynh duyet hoac tu choi yeu cau dat lai mat khau.
       if (m === "POST" && p === "/api/parent/reset-decide") {
-        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
         if (!b || !DEVICE_ID_RE.test(b.device_id)) return json({ error: "bad request" }, 400);
+        if (!canSee(pa, await getDevice(env, b.device_id))) return json({ error: "khong tim thay may" }, 404);
         const rec = await env.NLS_KV.get("reset:" + b.device_id, "json");
         if (!rec || rec.id !== String(b.id || "") || rec.status !== "pending" || Date.now() >= rec.expires) {
           return json({ error: "yeu cau khong con hieu luc" }, 409);
@@ -659,19 +725,21 @@ export default {
 
       // Phu huynh xem danh sach may.
       if (m === "GET" && p === "/api/parent/devices") {
-        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
         const ids = await getDeviceIds(env);
         const devices = [];
         for (const id of ids) {
           const dev = await getDevice(env, id);
-          if (dev) devices.push(publicDevice(id, dev));
+          if (canSee(pa, dev)) devices.push(publicDevice(id, dev));
         }
         return json({ devices });
       }
 
       // Phu huynh luu chinh sach cho mot may con (lam tu dien thoai).
       if (m === "POST" && p === "/api/parent/policy") {
-        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
         if (!b || !DEVICE_ID_RE.test(b.device_id)) return json({ error: "bad request" }, 400);
         let policy;
@@ -681,7 +749,7 @@ export default {
           return json({ error: String(err.message) }, 400);
         }
         const dev = await getDevice(env, b.device_id);
-        if (!dev) return json({ error: "khong tim thay may" }, 404);
+        if (!canSee(pa, dev)) return json({ error: "khong tim thay may" }, 404);
         dev.policy = policy;
         dev.policy_version = Date.now();
         await putDevice(env, b.device_id, dev);
@@ -690,13 +758,14 @@ export default {
 
       // Phu huynh gui lenh: cong gio, khoa ngay, hoac tu choi yeu cau.
       if (m === "POST" && p === "/api/parent/command") {
-        if (!(await isParent(req, env))) return json({ error: "unauthorized" }, 401);
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
         if (!b || !DEVICE_ID_RE.test(b.device_id) || !PARENT_COMMANDS.has(b.type)) {
           return json({ error: "bad request" }, 400);
         }
         const dev = await getDevice(env, b.device_id);
-        if (!dev) return json({ error: "khong tim thay may" }, 404);
+        if (!canSee(pa, dev)) return json({ error: "khong tim thay may" }, 404);
 
         if (b.request_id) dev.requests = dev.requests.filter((r) => r.id !== b.request_id);
 

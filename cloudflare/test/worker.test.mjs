@@ -460,3 +460,61 @@ test("tu dang ky: khong ghi de may da co, kiem tra dau vao, gioi han moi gio", a
   const s = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
   assert.equal(s.data.linked, true);
 });
+
+// ---- Gia dinh: moi phu huynh chi thay may cua minh ----
+async function enrollAndCode(env, id, secret) {
+  await call(env, "POST", "/api/device/enroll", { body: { device_id: id, secret } });
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: id, secret });
+  return pc.data.code;
+}
+
+test("hai gia dinh khong thay may cua nhau, token chung van thay het", async () => {
+  const env = makeEnv(PARENT);
+  const A = "dev-aaaaaaaaaaa1", B = "dev-bbbbbbbbbbb1", SA = "a".repeat(40), SB = "b".repeat(40);
+  const pa = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, A, SA) } });
+  const pb = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, B, SB) } });
+  assert.equal(pa.data.family_new, true);
+  const la = await call(env, "GET", "/api/parent/devices", { token: pa.data.token });
+  const lb = await call(env, "GET", "/api/parent/devices", { token: pb.data.token });
+  assert.deepEqual(la.data.devices.map((d) => d.id), [A]);
+  assert.deepEqual(lb.data.devices.map((d) => d.id), [B]);
+  // Gia dinh A khong ra lenh, dat chinh sach hay dang ky de len may cua B duoc.
+  assert.equal((await call(env, "POST", "/api/parent/command", { token: pa.data.token, body: { device_id: B, type: "lock_now" } })).status, 404);
+  assert.equal((await call(env, "POST", "/api/parent/policy", { token: pa.data.token, body: { device_id: B, policy: {} } })).status, 404);
+  assert.equal((await call(env, "POST", "/api/device/register", { token: pa.data.token, body: { device_id: B, secret: "x".repeat(40) } })).status, 403);
+  const all = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(all.data.devices.length, 2);
+});
+
+test("app da co token quet them may: may vao cung gia dinh; moi nguoi than bang ma", async () => {
+  const env = makeEnv(PARENT);
+  const A = "dev-aaaaaaaaaaa2", C = "dev-ccccccccccc2", S = "s".repeat(40);
+  const first = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, A, S) } });
+  const second = await call(env, "POST", "/api/parent/pair", { token: first.data.token, body: { code: await enrollAndCode(env, C, S) } });
+  assert.equal(second.data.family_new, false);
+  const l = await call(env, "GET", "/api/parent/devices", { token: second.data.token });
+  assert.deepEqual(l.data.devices.map((d) => d.id).sort(), [A, C]);
+  const inv = await call(env, "POST", "/api/parent/invite", { token: first.data.token });
+  assert.equal(inv.status, 200);
+  const join = await call(env, "POST", "/api/parent/join", { body: { code: inv.data.code } });
+  assert.equal(join.status, 200);
+  const lm = await call(env, "GET", "/api/parent/devices", { token: join.data.token });
+  assert.equal(lm.data.devices.length, 2);
+  // Ma moi dung mot lan.
+  assert.equal((await call(env, "POST", "/api/parent/join", { body: { code: inv.data.code } })).status, 404);
+  // Token quan tri khong tao ma moi.
+  assert.equal((await call(env, "POST", "/api/parent/invite", { token: PARENT })).status, 400);
+});
+
+test("token cu (khong co gia dinh) van thay may cu chua co gia dinh", async () => {
+  const env = await setup(); // may DEV dang ky bang token chung, chua co gia dinh
+  await env.NLS_KV.put("ptok:" + (await sha(OLD)), JSON.stringify({ created: 1 }));
+  const l = await call(env, "GET", "/api/parent/devices", { token: OLD });
+  assert.deepEqual(l.data.devices.map((d) => d.id), [DEV]);
+});
+
+const OLD = "old-token-truoc-1-5";
+async function sha(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
