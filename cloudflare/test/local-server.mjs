@@ -6,13 +6,16 @@ import { fileURLToPath } from "node:url";
 import worker from "../src/worker.js";
 
 export class MemKV {
-  constructor() { this.m = new Map(); }
+  constructor() { this.m = new Map(); this.ttl = new Map(); }
   async get(key, type) {
     const v = this.m.get(key);
     if (v === undefined) return null;
     return type === "json" ? JSON.parse(v) : v;
   }
-  async put(key, value) { this.m.set(key, String(value)); }
+  async put(key, value, opts) {
+    this.m.set(key, String(value));
+    if (opts && opts.expirationTtl) this.ttl.set(key, opts.expirationTtl); else this.ttl.delete(key);
+  }
   async delete(key) { this.m.delete(key); }
   async list({ prefix = "" } = {}) {
     return { keys: [...this.m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) };

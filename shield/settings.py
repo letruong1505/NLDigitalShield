@@ -72,3 +72,24 @@ def first_schedule_times(cfg: dict):
     """Lay gio bat dau/ket thuc de hien thi trong giao dien (lay ngay thu Hai)."""
     rules = cfg["schedule"].get("0") or {"start": "07:00", "end": "21:00"}
     return rules["start"], rules["end"]
+
+
+def parse_domains(text: str) -> list:
+    """Danh sach ten mien tu o nhap (mot dong mot ten). Bo http://, duong dan va dong sai."""
+    from .hostsfile import valid_domain
+    out = []
+    for line in (text or "").splitlines():
+        d = line.strip().lower()
+        for prefix in ("https://", "http://"):
+            if d.startswith(prefix):
+                d = d[len(prefix):]
+        d = d.split("/", 1)[0].rstrip(".")
+        if d.startswith("www."):
+            d = d[4:]
+        if not d:
+            continue
+        if not valid_domain(d):
+            raise ValueError(f"Tên miền không hợp lệ: {line.strip()}")
+        if d not in out:
+            out.append(d)
+    return out

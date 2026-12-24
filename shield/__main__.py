@@ -5,6 +5,7 @@ Con/may:    run (dich vu), request <phut> (xin them gio)
 """
 import argparse
 import getpass
+import logging
 import os
 import socket
 import sys
@@ -72,7 +73,9 @@ def main(argv=None) -> None:
 
     ap = argparse.ArgumentParser(prog="NamLinhShield")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("run", help="Chay dich vu giam sat")
+    sub.add_parser("run", help="Chay dich vu giam sat (trong tai khoan cua con)")
+    sub.add_parser("system-agent", help="Lop bao ve he thong (chay quyen SYSTEM, do trinh cai dat tao)")
+    sub.add_parser("cleanup-machine", help="Go file hosts va chinh sach trinh duyet (dung khi go cai dat)")
     cu = sub.add_parser("check-uninstall", help="Kiem tra ma go cai dat (thoat 0 neu dung, 1 neu sai)")
     cu.add_argument("code")
     sub.add_parser("uninstall-prompt", help="Hop thoai nhap ma go cai dat (dung boi trinh go cai dat)")
@@ -107,16 +110,26 @@ def main(argv=None) -> None:
     cfg = C.load(cfg_path)
 
     if args.cmd == "run":
-        import getpass
-        child = (cfg.get("child_user") or "").strip().lower()
-        if child and getpass.getuser().lower() != child:
-            print("Tai khoan nay khong phai tai khoan cua con. Khong chay giam sat.")
+        from . import accounts as A
+        from . import health as H
+        service.setup_logging(base)
+        user = A.current_user()
+        ok, reason = A.is_child(cfg.get("child_user", ""), user)
+        if not ok:
+            # Ban 1.4 thoat im lang o day nen phu huynh khong biet vi sao khong chan. Gio ghi lai ly do.
+            logging.warning("Khong giam sat: %s", reason)
+            H.write(base, H.USER_FILE, {"running": False, "user": user, "reason": reason})
             return
         if not W.acquire_single_instance():
-            print("Dich vu da dang chay. Thoat.")
             return
-        service.setup_logging(base)
-        service.run(base)
+        logging.info("Bat dau giam sat: %s", reason)
+        service.run(base, reason=reason)
+    elif args.cmd == "system-agent":
+        from . import sysagent
+        sysagent.run(base)
+    elif args.cmd == "cleanup-machine":
+        from . import sysagent
+        sysagent.cleanup_machine()
     elif args.cmd == "status":
         u_now = UsageStore(os.path.join(base, "usage.json")).today(
             datetime.now().strftime("%Y-%m-%d"))

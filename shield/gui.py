@@ -145,8 +145,10 @@ class App(ctk.CTk):
 
         self.e_p1 = self._entry(scroll, "Mật khẩu phụ huynh (tối thiểu 6 ký tự)", show="•")
         self.e_p2 = self._entry(scroll, "Nhập lại mật khẩu", show="•")
-        self.e_child = self._entry(scroll, "Tên tài khoản Windows của con (không phải tài khoản Administrator)",
-                                   value=self.cfg.get("child_user", ""))
+        from . import accounts as A
+        self.e_child = self._entry(scroll, "Tên đăng nhập Windows của con. Máy chỉ có một tài khoản thì giữ nguyên; "
+                                           "để trống để giám sát mọi tài khoản.",
+                                   value=self.cfg.get("child_user", "") or A.current_user())
         self.e_limit = self._entry(scroll, "Giới hạn dùng máy mỗi ngày (phút)", value=str(self.cfg["daily_limit_minutes"]))
         start, end = S.first_schedule_times(self.cfg)
         self.e_start = self._entry(scroll, "Giờ bắt đầu cho phép (HH:MM)", value=start)
@@ -207,8 +209,14 @@ class App(ctk.CTk):
                 admin_note = f"Đã áp chính sách chặn cho {count} tên miền."
             except (PermissionError, subprocess.CalledProcessError) as e:
                 admin_note = f"Chưa áp được chính sách cấp máy: {e}"
-            messagebox.showinfo("Xong",
-                                admin_note + "\n\nBây giờ đăng nhập tài khoản con và mở lại app để bật dịch vụ." + relay_note)
+            from . import accounts as A
+            if A.is_child(self.cfg.get("child_user", ""), A.current_user())[0]:
+                # Ban 1.4 khong bat giam sat o day, nen may chi co mot tai khoan phai cho lan dang nhap sau.
+                start_service(self.base)
+                messagebox.showinfo("Xong", admin_note + "\n\nĐã bật giám sát trên tài khoản này." + relay_note)
+            else:
+                messagebox.showinfo("Xong", admin_note +
+                                    "\n\nBây giờ đăng nhập tài khoản con, giám sát sẽ tự bật." + relay_note)
             self.show_home()
             return
 
@@ -240,6 +248,21 @@ class App(ctk.CTk):
         else:
             self._build_parent(self.page, name)
 
+    def _build_health(self, f):
+        """The "Tinh trang bao ve": moi lop chan dang chay hay khong (doc nhip tim cua cac lop)."""
+        from . import health as H
+        from . import hostsfile as HF
+        items = H.checks(H.read(self.base, H.USER_FILE), H.read(self.base, H.SYSTEM_FILE), HF.read_text())
+        card = ctk.CTkFrame(f, corner_radius=12, fg_color=CARD)
+        card.pack(fill="x", pady=(10, 0))
+        title = "Đang bảo vệ đầy đủ" if H.all_ok(items) else "Có lớp bảo vệ chưa chạy"
+        ctk.CTkLabel(card, text=title, font=ctk.CTkFont(size=14, weight="bold"),
+                     text_color=OK if H.all_ok(items) else ERR).pack(anchor="w", padx=12, pady=(10, 2))
+        for name, ok, detail in items:
+            ctk.CTkLabel(card, text=("✓ " if ok else "✗ ") + name + ": " + detail, justify="left",
+                         wraplength=640, text_color=None if ok else ERR).pack(anchor="w", padx=12, pady=1)
+        ctk.CTkLabel(card, text="").pack(pady=2)
+
     def _build_notifications(self, f):
         self._label(f, "Thông báo hôm nay", size=18, bold=True)
         hits = self._dns_hits_today()
@@ -259,6 +282,7 @@ class App(ctk.CTk):
 
         self._label(f, f"Còn {left} phút dùng máy hôm nay", size=22, bold=True)
         self._label(f, f"Đã dùng {used} / {limit} phút", muted=True)
+        self._build_health(f)
 
         grid = ctk.CTkFrame(f, fg_color="transparent")
         grid.pack(fill="x", pady=12)
@@ -444,6 +468,26 @@ class App(ctk.CTk):
             ctk.CTkCheckBox(scroll, text="Chặn trang web cá độ", variable=v_gb).pack(anchor="w", pady=2)
             ctk.CTkCheckBox(scroll, text="Ghi thời gian dùng ứng dụng", variable=v_track).pack(anchor="w", pady=2)
 
+            self._label(scroll, "Chặn theo nhóm (mọi trình duyệt)", bold=True)
+            cat_vars = {}
+            for key, text in [("block_adult", "Trang người lớn"), ("block_social", "Mạng xã hội"),
+                              ("block_video", "Trang video và phim"), ("block_game_web", "Game trên web"),
+                              ("safe_search", "Bắt buộc tìm kiếm an toàn (Google, Bing, YouTube)")]:
+                cat_vars[key] = ctk.BooleanVar(value=self.cfg.get(key, key in ("block_adult", "safe_search")))
+                ctk.CTkCheckBox(scroll, text=text, variable=cat_vars[key]).pack(anchor="w", pady=2)
+
+            self._label(scroll, "Chế độ giờ học", bold=True)
+            self._label(scroll, "Trong khung giờ này chỉ mở được các trang dưới đây trên Chrome và Edge; "
+                                "các trình duyệt khác sẽ bị đóng.", muted=True)
+            v_study = ctk.BooleanVar(value=self.cfg.get("study_mode", False))
+            ctk.CTkCheckBox(scroll, text="Bật chế độ giờ học", variable=v_study).pack(anchor="w", pady=2)
+            e_sstart = self._entry(scroll, "Bắt đầu (HH:MM)", value=self.cfg.get("study_start", "08:00"))
+            e_send = self._entry(scroll, "Kết thúc (HH:MM)", value=self.cfg.get("study_end", "11:00"))
+            self._label(scroll, "Trang được phép trong giờ học (mỗi dòng một tên miền)", muted=True)
+            t_study = ctk.CTkTextbox(scroll, height=70)
+            t_study.pack(fill="x", pady=(4, 8))
+            t_study.insert("1.0", "\n".join(self.cfg.get("study_sites", [])))
+
             msg = ctk.CTkLabel(scroll, text="", text_color=MUTED, wraplength=640, justify="left")
             msg.pack(anchor="w", pady=4)
 
@@ -455,9 +499,17 @@ class App(ctk.CTk):
                     new["block_gambling"] = bool(v_gb.get())
                     new["track_apps"] = bool(v_track.get())
                     new["game_quota_minutes"] = int(e_gq.get().strip() or "0")
+                    for key, var in cat_vars.items():
+                        new[key] = bool(var.get())
+                    new["study_mode"] = bool(v_study.get())
+                    new["study_start"] = e_sstart.get().strip()
+                    new["study_end"] = e_send.get().strip()
+                    new["study_sites"] = S.parse_domains(t_study.get("1.0", "end"))
                     self.cfg = C.validate(new)
-                    C.save(self.cfg_path, self.cfg)
-                    msg.configure(text="Đã lưu cài đặt. Chính sách trình duyệt sẽ cập nhật trong vài phút.", text_color=OK)
+                    how = C.save_or_queue(self.cfg_path, self.cfg)
+                    msg.configure(text="Đã lưu cài đặt. Danh sách chặn sẽ cập nhật trong khoảng 1 phút."
+                                  + (" (Lớp bảo vệ hệ thống sẽ áp thay đổi.)" if how == "queued" else ""),
+                                  text_color=OK)
                 except (ValueError, PermissionError) as ex:
                     msg.configure(text=str(ex), text_color=ERR)
 
@@ -585,7 +637,7 @@ class App(ctk.CTk):
                 try:
                     S.check_new_password(n1.get(), n2.get())
                     self.cfg["password"] = C.hash_password(n1.get())
-                    C.save(self.cfg_path, self.cfg)
+                    C.save_or_queue(self.cfg_path, self.cfg)
                     msg.configure(text="Đã đổi mật khẩu.", text_color=OK)
                 except (ValueError, PermissionError) as ex:
                     msg.configure(text=str(ex), text_color=ERR)
@@ -725,8 +777,8 @@ class App(ctk.CTk):
                         return
                 self.cfg["password"] = C.hash_password(n1.get())
                 try:
-                    C.save(self.cfg_path, self.cfg)
-                except PermissionError:
+                    C.save_or_queue(self.cfg_path, self.cfg)
+                except OSError:
                     msg.configure(text="Không ghi được thư mục dữ liệu. Chạy lại với quyền Administrator.")
                     return
                 new_code = RC.issue(self.base) if via == "code" else None

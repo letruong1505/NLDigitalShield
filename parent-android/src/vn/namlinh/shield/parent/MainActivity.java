@@ -636,6 +636,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Mã QR không đúng định dạng", Toast.LENGTH_LONG).show();
             return;
         }
+        if ("nls-child".equals(data.optString("t"))) {
+            addChildPhone(data);
+            return;
+        }
         if (data.optInt("v") != 1) {
             Toast.makeText(this, "Mã QR không phải của Nam Linh Digital", Toast.LENGTH_LONG).show();
             return;
@@ -661,7 +665,9 @@ public class MainActivity extends Activity {
                     JSONObject body = new JSONObject();
                     body.put("code", code);
                     if (!pendingProfileName.isEmpty()) body.put("name", pendingProfileName);
-                    String resp = RelayClient.post(relay, "", "/api/parent/pair", body.toString());
+                    // Gui token dang co (neu co) de may moi vao cung gia dinh; chua co thi relay tao gia dinh moi.
+                    String resp = RelayClient.post(relay, prefs().getString(KEY_TOKEN, ""), "/api/parent/pair",
+                            body.toString());
                     JSONObject out = new JSONObject(resp);
                     String token = out.optString("token");
                     if (token.isEmpty()) throw new IllegalStateException("relay không cấp token");
@@ -682,6 +688,148 @@ public class MainActivity extends Activity {
                     public void run() {
                         Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
                         pendingProfileName = "";
+                        lastLoad = 0;
+                        loadDevices(true);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /**
+     * Them dien thoai cua con (app Nam Linh Digital tren Android). QR chua ma may va khoa bi mat do
+     * dien thoai cua con tao; app phu huynh dung token da co de dang ky may nay voi relay.
+     */
+    private void addChildPhone(final JSONObject data) {
+        final String token = prefs().getString(KEY_TOKEN, "");
+        final String relay = data.optString("relay", prefs().getString(KEY_RELAY, DEFAULT_RELAY));
+        final String id = data.optString("device_id");
+        final String secret = data.optString("secret");
+        if (token.isEmpty()) {
+            Toast.makeText(this, "Máy chủ chưa cập nhật nên chưa ghép được điện thoại trước máy tính. "
+                    + "Cập nhật máy chủ rồi tạo lại mã QR trên điện thoại của con.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!id.matches("dev-[a-f0-9]{12}") || secret.length() < 32 || !relay.startsWith("https://")) {
+            Toast.makeText(this, "Mã QR điện thoại của con không hợp lệ", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String name = pendingProfileName.isEmpty() ? "Điện thoại của con" : pendingProfileName + " (điện thoại)";
+        headerSub.setText("Đang thêm điện thoại của con...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String message;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("device_id", id);
+                    body.put("secret", secret);
+                    body.put("name", name);
+                    RelayClient.post(relay, token, "/api/device/register", body.toString());
+                    message = "Đã thêm " + name + ". Điện thoại của con sẽ báo Đã liên kết trong vài giây.";
+                } catch (Exception e) {
+                    message = "Thêm điện thoại thất bại: " + e.getMessage();
+                }
+                final String text = message;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
+                        pendingProfileName = "";
+                        lastLoad = 0;
+                        loadDevices(true);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    // ---- Gia dinh: moi nguoi than ----
+    private void createInvite() {
+        final String token = prefs().getString(KEY_TOKEN, "");
+        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+        if (token.isEmpty()) {
+            Toast.makeText(this, "Hãy ghép ít nhất một máy của con trước", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String code = null;
+                String err = null;
+                try {
+                    JSONObject out = new JSONObject(RelayClient.post(relay, token, "/api/parent/invite", "{}"));
+                    code = out.optString("code");
+                } catch (Exception e) {
+                    err = e.getMessage();
+                }
+                final String c = code;
+                final String er = err;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (c == null || c.isEmpty()) {
+                            Toast.makeText(MainActivity.this, "Chưa tạo được mã mời: " + er
+                                    + ". Có thể máy chủ chưa cập nhật.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("Mã mời: " + c.substring(0, 4) + " " + c.substring(4))
+                                .setMessage("Người thân cài app Nam Linh Digital - Phụ huynh, vào Cài đặt > Gia đình > "
+                                        + "Tham gia gia đình bằng mã, rồi nhập mã này. Mã dùng một lần, hết hạn sau 10 phút.")
+                                .setPositiveButton("Đóng", null)
+                                .show();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void askJoinCode() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint("8 số");
+        input.setPadding(dp(16), dp(12), dp(16), dp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("Tham gia gia đình")
+                .setMessage("Nhập mã mời 8 số từ app của người thân. Sau khi tham gia, app này chỉ thấy máy của gia đình đó.")
+                .setView(input)
+                .setPositiveButton("Tham gia", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        joinFamily(input.getText().toString().replace(" ", "").trim());
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    private void joinFamily(final String code) {
+        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+        if (!code.matches("[0-9]{8}")) {
+            Toast.makeText(this, "Mã mời gồm 8 số", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String message;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("code", code);
+                    JSONObject out = new JSONObject(RelayClient.post(relay, "", "/api/parent/join", body.toString()));
+                    String token = out.optString("token");
+                    if (token.isEmpty()) throw new IllegalStateException("relay không cấp token");
+                    prefs().edit().putString(KEY_TOKEN, token).apply();
+                    message = "Đã tham gia gia đình. Danh sách máy của con sẽ hiện ngay.";
+                } catch (Exception e) {
+                    message = "Tham gia thất bại: " + e.getMessage() + ". Xin mã mới từ người thân.";
+                }
+                final String text = message;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show();
                         lastLoad = 0;
                         loadDevices(true);
                     }
@@ -1118,6 +1266,25 @@ public class MainActivity extends Activity {
         }
         pageBox.addView(ac);
 
+        final JSONObject loc = sn.optJSONObject("location");
+        if (loc != null && loc.has("lat") && loc.has("lng")) {
+            LinearLayout lc = card(14);
+            lc.addView(title("Vị trí gần nhất"));
+            lc.addView(muted("Lúc " + loc.optString("at") + ", sai số khoảng " + loc.optInt("acc") + " m"));
+            lc.addView(actionButton("Mở bản đồ", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+                @Override
+                public void run() {
+                    String q = loc.optDouble("lat") + "," + loc.optDouble("lng");
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:" + q + "?q=" + q)));
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "Máy chưa có ứng dụng bản đồ", Toast.LENGTH_LONG).show();
+                    }
+                }
+            })), matchWrapView(8));
+            pageBox.addView(lc);
+        }
+
         LinearLayout gc = card(14);
         gc.addView(title("Ứng dụng trên máy con"));
         if (gameCount == 0) {
@@ -1510,7 +1677,9 @@ public class MainActivity extends Activity {
 
         pageBox.addView(sectionLabel("Ghép điện thoại"));
         LinearLayout pc = card(0);
-        pc.addView(muted("Mở trang Phụ huynh trên máy con và quét mã QR để ghép. Không cần nhập gì."));
+        pc.addView(muted("Máy tính của con: mở trang Phụ huynh trên máy và quét mã QR. "
+                + "Điện thoại của con: cài Nam Linh Digital, vào Cài đặt phụ huynh, bấm Tạo mã QR liên kết rồi quét. "
+                + "Không cần máy tính."));
         pc.addView(actionButton("Quét QR để ghép máy", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
             @Override
             public void run() {
@@ -1518,6 +1687,20 @@ public class MainActivity extends Activity {
             }
         })), matchWrapView(12));
         pageBox.addView(pc);
+
+        pageBox.addView(sectionLabel("Gia đình"));
+        LinearLayout fc = card(0);
+        fc.addView(muted("Mỗi gia đình chỉ thấy máy của con mình. Mời người thân (bố, mẹ, ông bà) cùng quản lý "
+                + "bằng mã 8 số, không cần đăng ký tài khoản."));
+        fc.addView(actionButton("Mời người thân cùng quản lý", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+            @Override
+            public void run() { createInvite(); }
+        })), matchWrapView(12));
+        fc.addView(actionButton("Tham gia gia đình bằng mã", Theme.PRIMARY, Theme.PRIMARY, true, on(new Action() {
+            @Override
+            public void run() { askJoinCode(); }
+        })), matchWrapView(8));
+        pageBox.addView(fc);
 
         pageBox.addView(sectionLabel("Kết nối nâng cao"));
         LinearLayout ec = card(0);
