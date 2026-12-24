@@ -67,6 +67,23 @@ public final class Store {
 
     public String relay() { return p.getString("relay", RELAY); }
 
+    /** Khoa go cai dat (giong may tinh) de app phu huynh luu khi ghep bang QR. */
+    public String uninstallKey() {
+        String k = p.getString("uninstall_key", "");
+        if (k.isEmpty()) {
+            String abc = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+            SecureRandom r = new SecureRandom();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                if (i == 4) sb.append('-');
+                sb.append(abc.charAt(r.nextInt(abc.length())));
+            }
+            k = sb.toString();
+            p.edit().putString("uninstall_key", k).apply();
+        }
+        return k;
+    }
+
     public boolean linked() { return p.getBoolean("linked", false); }
 
     public void setLinked(boolean v) { p.edit().putBoolean("linked", v).apply(); }

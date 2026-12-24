@@ -250,7 +250,16 @@ async function getDeviceIds(env) {
   return Array.isArray(ids) ? ids : [];
 }
 
+// May tu dang ky (dien thoai cua con, v1.5) chua duoc phu huynh nhan: tu xoa sau 2 ngay va
+// khong nam trong danh sach may cua phu huynh. Ghep QR xong thi claimed = true.
+const UNCLAIMED_TTL_S = 2 * 24 * 3600;
+const ENROLL_PER_HOUR = 20;
+
 async function putDevice(env, id, dev) {
+  if (dev.claimed === false) {
+    await env.NLS_KV.put("dev:" + id, JSON.stringify(dev), { expirationTtl: UNCLAIMED_TTL_S });
+    return;
+  }
   await env.NLS_KV.put("dev:" + id, JSON.stringify(dev));
   const ids = await getDeviceIds(env);
   if (!ids.includes(id)) {
@@ -417,6 +426,28 @@ export default {
         return json({ ok: true, device_id: b.device_id });
       }
 
+      // Dien thoai cua con tu dang ky (khong can token phu huynh), roi xin ma ghep de app phu huynh quet.
+      // Chi tao may moi, khong ghi de may da co; gioi han so lan moi gio theo dia chi IP.
+      if (m === "POST" && p === "/api/device/enroll") {
+        const b = await readJson(req);
+        if (!b || !DEVICE_ID_RE.test(b.device_id) || typeof b.secret !== "string" || b.secret.length < 32) {
+          return json({ error: "bad request" }, 400);
+        }
+        const ip = req.headers.get("cf-connecting-ip") || "local";
+        const rlKey = "enr:" + (await sha256hex(ip));
+        const n = Number(await env.NLS_KV.get(rlKey)) || 0;
+        if (n >= ENROLL_PER_HOUR) return json({ error: "thu lai sau" }, 429);
+        await env.NLS_KV.put(rlKey, String(n + 1), { expirationTtl: 3600 });
+        if (await getDevice(env, b.device_id)) return json({ error: "may da ton tai" }, 409);
+        await putDevice(env, b.device_id, {
+          name: String(b.name || "Dien thoai cua con").slice(0, 60),
+          secret_hash: await sha256hex(b.secret),
+          status: null, last_seen: null, commands: [], requests: [],
+          created: Date.now(), claimed: false,
+        });
+        return json({ ok: true, device_id: b.device_id });
+      }
+
       // May con dong bo: gui trang thai + ack cac lenh da ap dung, nhan lai lenh dang cho.
       if (m === "POST" && p === "/api/device/sync") {
         const auth = await authDevice(req, env);
@@ -428,7 +459,7 @@ export default {
         if (b.status && typeof b.status === "object") dev.status = pickStatus(b.status);
         dev.last_seen = Date.now();
         await putDevice(env, auth.id, dev);
-        const out = { commands: dev.commands };
+        const out = { commands: dev.commands, linked: dev.claimed !== false };
         if (dev.policy) out.policy = dev.policy;
         if (dev.policy_version) out.policy_version = dev.policy_version;
         return json(out);
@@ -459,6 +490,10 @@ export default {
         await env.NLS_KV.delete("pair:" + code);
         const dev = await getDevice(env, rec.device_id);
         if (!dev) return json({ error: "khong tim thay may" }, 404);
+        if (dev.claimed === false) {
+          dev.claimed = true; // phu huynh nhan may tu dang ky: luu lau dai va dua vao danh sach
+          await putDevice(env, rec.device_id, dev);
+        }
         if (!dev.totp) {
           dev.totp = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
           await putDevice(env, rec.device_id, dev);

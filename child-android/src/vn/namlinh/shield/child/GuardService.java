@@ -139,7 +139,7 @@ public class GuardService extends Service {
             if (e.code == 401) st.setLinked(false); // phu huynh chua them may nay
             return;
         }
-        if (!st.linked()) st.setLinked(true);
+        st.setLinked(resp.optBoolean("linked", true)); // may tu dang ky: chua lien ket den khi phu huynh quet QR
         synchronized (acks) { acks.clear(); }
         st.applyPolicy(resp.optJSONObject("policy"), resp.optInt("policy_version", 0));
         JSONArray cmds = resp.optJSONArray("commands");

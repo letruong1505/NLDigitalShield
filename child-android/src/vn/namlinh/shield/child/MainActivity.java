@@ -214,22 +214,17 @@ public class MainActivity extends Activity {
 
         section("2. Liên kết với điện thoại phụ huynh");
         status(st.linked(), st.linked() ? "Đã liên kết" : "Chưa liên kết");
-        text("Trên app Nam Linh Digital - Phụ huynh, bấm Thêm máy, nhập tên con, rồi quét mã dưới đây.", MUTED);
-        try {
-            JSONObject q = new JSONObject();
-            q.put("v", 2);
-            q.put("t", "nls-child");
-            q.put("relay", st.relay());
-            q.put("device_id", st.deviceId());
-            q.put("secret", st.secret());
-            q.put("platform", "android");
-            ImageView iv = new ImageView(this);
-            iv.setImageBitmap(Qr.make(q.toString(), dp(240)));
-            iv.setPadding(0, dp(8), 0, dp(8));
-            root.addView(iv);
-        } catch (Exception e) {
-            text("Không tạo được mã QR: " + e.getMessage(), RED);
-        }
+        text("Không cần máy tính. Bấm Tạo mã QR, rồi trên app Nam Linh Digital - Phụ huynh bấm Quét QR để ghép máy "
+                + "và quét mã này. Mã dùng một lần, hết hạn sau 10 phút.", MUTED);
+        final ImageView qrView = new ImageView(this);
+        qrView.setPadding(0, dp(8), 0, dp(8));
+        final TextView qrMsg = new TextView(this);
+        qrMsg.setTextColor(MUTED);
+        button(st.linked() ? "Tạo mã QR để ghép thêm điện thoại phụ huynh" : "Tạo mã QR liên kết", new View.OnClickListener() {
+            @Override public void onClick(View v) { makeLinkQr(qrView, qrMsg); }
+        });
+        root.addView(qrMsg);
+        root.addView(qrView);
         if (!st.linked()) pollLink();
 
         section("3. Giờ dùng máy");
@@ -281,6 +276,59 @@ public class MainActivity extends Activity {
         text("Mã máy: " + st.deviceId(), MUTED);
     }
 
+    /**
+     * Tao ma QR lien ket. Cach moi (relay 1.5): dien thoai tu dang ky roi xin ma ghep 8 so, app phu huynh
+     * quet nhu quet may tinh. Relay cu chua co /api/device/enroll: hien ma de app phu huynh (da ghep may tinh)
+     * dang ky dien thoai nay.
+     */
+    private void makeLinkQr(final ImageView view, final TextView msg) {
+        msg.setText("Đang tạo mã...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String payload = null;
+                String note;
+                try {
+                    try {
+                        Relay.post(st, "/api/device/enroll", new JSONObject()
+                                .put("device_id", st.deviceId()).put("secret", st.secret()).put("name", st.childName()));
+                    } catch (Relay.HttpError e) {
+                        if (e.code != 409) throw e; // 409: may da dang ky truoc do, xin ma ghep tiep
+                    }
+                    JSONObject pc = Relay.post(st, "/api/device/pair-code", new JSONObject());
+                    payload = new JSONObject().put("v", 1).put("relay", st.relay())
+                            .put("code", pc.getString("code")).put("uk", st.uninstallKey()).toString();
+                    note = "Quét mã này bằng app phụ huynh. Mã hết hạn sau 10 phút.";
+                } catch (Relay.HttpError e) {
+                    if (e.code == 404) {
+                        try {
+                            payload = new JSONObject().put("v", 2).put("t", "nls-child").put("relay", st.relay())
+                                    .put("device_id", st.deviceId()).put("secret", st.secret())
+                                    .put("platform", "android").toString();
+                        } catch (Exception ignored) { }
+                        note = "Máy chủ chưa cập nhật: app phụ huynh cần ghép một máy tính trước rồi mới quét được mã này.";
+                    } else if (e.code == 429) {
+                        note = "Tạo mã quá nhiều lần. Thử lại sau ít phút.";
+                    } else {
+                        note = "Chưa tạo được mã (lỗi " + e.code + ").";
+                    }
+                } catch (Exception e) {
+                    note = "Chưa tạo được mã. Kiểm tra mạng rồi thử lại.";
+                }
+                final String p = payload;
+                final String n = note;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        msg.setText(n);
+                        if (p == null) return;
+                        try { view.setImageBitmap(Qr.make(p, dp(240))); } catch (Exception e) { msg.setText("Không vẽ được mã QR"); }
+                    }
+                });
+            }
+        }).start();
+    }
+
     private void pollLink() {
         handler.postDelayed(new Runnable() {
             @Override
@@ -290,7 +338,8 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         try {
-                            Relay.post(st, "/api/device/sync", new JSONObject().put("acks", new org.json.JSONArray()));
+                            JSONObject r = Relay.post(st, "/api/device/sync", new JSONObject().put("acks", new org.json.JSONArray()));
+                            if (!r.optBoolean("linked", true)) throw new Exception("chua lien ket");
                             st.setLinked(true);
                             handler.post(new Runnable() { @Override public void run() { toast("Đã liên kết với điện thoại phụ huynh"); render(); } });
                         } catch (Exception ignored) {

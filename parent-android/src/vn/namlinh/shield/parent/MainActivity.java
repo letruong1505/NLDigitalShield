@@ -704,8 +704,8 @@ public class MainActivity extends Activity {
         final String id = data.optString("device_id");
         final String secret = data.optString("secret");
         if (token.isEmpty()) {
-            Toast.makeText(this, "Hãy ghép một máy tính của con trước (quét QR trên máy tính), rồi mới thêm điện thoại.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Máy chủ chưa cập nhật nên chưa ghép được điện thoại trước máy tính. "
+                    + "Cập nhật máy chủ rồi tạo lại mã QR trên điện thoại của con.", Toast.LENGTH_LONG).show();
             return;
         }
         if (!id.matches("dev-[a-f0-9]{12}") || secret.length() < 32 || !relay.startsWith("https://")) {
@@ -1582,7 +1582,8 @@ public class MainActivity extends Activity {
         pageBox.addView(sectionLabel("Ghép điện thoại"));
         LinearLayout pc = card(0);
         pc.addView(muted("Máy tính của con: mở trang Phụ huynh trên máy và quét mã QR. "
-                + "Điện thoại của con: cài Nam Linh Digital, vào Cài đặt phụ huynh rồi quét mã QR ở mục Liên kết."));
+                + "Điện thoại của con: cài Nam Linh Digital, vào Cài đặt phụ huynh, bấm Tạo mã QR liên kết rồi quét. "
+                + "Không cần máy tính."));
         pc.addView(actionButton("Quét QR để ghép máy", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
             @Override
             public void run() {

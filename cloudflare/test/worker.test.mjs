@@ -418,3 +418,45 @@ test("chinh sach: chan trang web va ung dung; ten sai bi tu choi", async () => {
     assert.equal(r.status, 400, JSON.stringify(policy));
   }
 });
+
+test("dien thoai cua con tu dang ky, phu huynh quet QR nhan may, khong can may tinh", async () => {
+  const env = makeEnv(PARENT);
+  const PHONE = "dev-aaaaaaaaaaaa";
+  const PSEC = "p".repeat(64);
+  const e = await call(env, "POST", "/api/device/enroll", { body: { device_id: PHONE, secret: PSEC, name: "DT cua Bao" } });
+  assert.equal(e.status, 200);
+  assert.ok(env.NLS_KV.ttl.get("dev:" + PHONE) > 0, "may chua nhan phai tu het han");
+  const s1 = await call(env, "POST", "/api/device/sync", { device: PHONE, secret: PSEC, body: {} });
+  assert.equal(s1.status, 200);
+  assert.equal(s1.data.linked, false);
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: PHONE, secret: PSEC });
+  assert.equal(pc.status, 200);
+  // Truoc khi nhan: may khong hien trong danh sach cua phu huynh nao.
+  const before = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(before.data.devices.length, 0);
+  const pair = await call(env, "POST", "/api/parent/pair", { body: { code: pc.data.code, name: "Bao" } });
+  assert.equal(pair.status, 200);
+  assert.ok(pair.data.token);
+  assert.equal(env.NLS_KV.ttl.get("dev:" + PHONE), undefined, "may da nhan khong het han");
+  const after = await call(env, "GET", "/api/parent/devices", { token: pair.data.token });
+  assert.deepEqual(after.data.devices.map((d) => d.id), [PHONE]);
+  const s2 = await call(env, "POST", "/api/device/sync", { device: PHONE, secret: PSEC, body: {} });
+  assert.equal(s2.data.linked, true);
+});
+
+test("tu dang ky: khong ghi de may da co, kiem tra dau vao, gioi han moi gio", async () => {
+  const env = await setup();
+  const dup = await call(env, "POST", "/api/device/enroll", { body: { device_id: DEV, secret: "x".repeat(40) } });
+  assert.equal(dup.status, 409);
+  const bad = await call(env, "POST", "/api/device/enroll", { body: { device_id: "abc", secret: "x".repeat(40) } });
+  assert.equal(bad.status, 400);
+  let last = 0;
+  for (let i = 0; i < 25; i++) {
+    const id = "dev-" + String(i).padStart(12, "0");
+    last = (await call(env, "POST", "/api/device/enroll", { body: { device_id: id, secret: "y".repeat(40) } })).status;
+  }
+  assert.equal(last, 429);
+  // May cu (dang ky boi phu huynh) van bao da lien ket.
+  const s = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(s.data.linked, true);
+});
