@@ -7,3 +7,14 @@ compatibility_date = "2025-01-01"
 [[kv_namespaces]]
 binding = "NLS_KV"
 id = "THAY_BANG_ID_KV"
+
+# Ban ban quyen trong app phu huynh (v1.5). De trong PRICE_* = app hien "Gia se cap nhat".
+# Khoa SePay dat rieng bang: npx wrangler secret put SEPAY_API_KEY
+# Webhook SePay tro ve: https://<dia-chi-relay>/api/shop/sepay (chung thuc kieu "API Key").
+[vars]
+PRICE_PC = ""
+PRICE_PHONE = ""
+LICENSE_MONTHS = "12"
+BANK_NAME = ""
+BANK_ACC = ""
+ACCOUNT_NAME = ""

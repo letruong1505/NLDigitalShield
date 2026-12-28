@@ -56,12 +56,27 @@ public final class RelayClient {
         public final String id;
         public final String device;
         public final int minutes;
+        /** "app" = dien thoai cua con vua cai ung dung moi, cho phu huynh duyet. */
+        public final String type;
+        public final String pkg;
+        public final String label;
+        public final String deviceId;
 
         Pending(String id, String device, int minutes) {
+            this(id, device, minutes, "", "", "", "");
+        }
+
+        Pending(String id, String device, int minutes, String type, String pkg, String label, String deviceId) {
             this.id = id;
             this.device = device;
             this.minutes = minutes;
+            this.type = type;
+            this.pkg = pkg;
+            this.label = label;
+            this.deviceId = deviceId;
         }
+
+        public boolean isApp() { return "app".equals(type); }
     }
 
     public static java.util.List<Pending> pendingRequests(String json) throws Exception {
@@ -74,7 +89,8 @@ public final class RelayClient {
             if (reqs == null) continue;
             for (int j = 0; j < reqs.length(); j++) {
                 JSONObject r = reqs.getJSONObject(j);
-                out.add(new Pending(r.optString("id"), d.optString("name", "May con"), r.optInt("minutes")));
+                out.add(new Pending(r.optString("id"), d.optString("name", "May con"), r.optInt("minutes"),
+                        r.optString("type"), r.optString("pkg"), r.optString("label"), d.optString("id")));
             }
         }
         return out;

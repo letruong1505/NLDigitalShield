@@ -118,9 +118,9 @@ def _apply_remote_policy(data_dir, resp, state):
     cfg_path = os.path.join(data_dir, "config.json")
     try:
         new = R.policy_to_config(C.load(cfg_path), policy)
-        C.save(cfg_path, C.validate(new))
+        how = C.save_or_queue(cfg_path, C.validate(new))
         state["policy_version"] = version
-        logging.info("Da ap chinh sach tu dien thoai (phien ban %s)", version)
+        logging.info("Da nhan chinh sach tu dien thoai (phien ban %s, %s)", version, how)
     except (ValueError, OSError) as ex:
         logging.warning("Khong ap duoc chinh sach tu dien thoai: %s", ex)
 
@@ -150,7 +150,7 @@ def _screenshot_tick(data_dir, cfg, state):
         return
     state["last"] = time.time()
     # Bao cho con biet truoc khi chup, dung la thong bao da hua trong quy dinh.
-    W.notify_corner("Nam Linh Digital",
+    W.notify_corner("Nam Linh Shield",
                     "Màn hình đang được chụp gửi phụ huynh theo cài đặt. Cảm ơn con.")
     caption = f"Nam Linh: {datetime.now().strftime('%H:%M %d/%m/%Y')}"
     t = threading.Thread(target=S.snap_and_send, args=(data_dir, caption), daemon=True)
@@ -173,7 +173,7 @@ def _game_quota_tick(data_dir, cfg, today, state):
     st, remaining = GQ.status(cfg["game_quota_minutes"], cfg["game_warn_minutes"], used)
     if st == "warn" and not state.get("warned"):
         state["warned"] = True
-        W.notify_corner("Nam Linh Digital",
+        W.notify_corner("Nam Linh Shield",
                         f"Còn khoảng {int(remaining // 60)} phút chơi game hôm nay. Hết giờ máy sẽ khóa.")
         logging.info("Canh bao quota game: con %d giay", remaining)
     if st == "ok":
@@ -207,7 +207,11 @@ def _tracking_tick(data_dir, cfg, today, state):
                 logging.info("Ten mien trong danh sach da duoc phan giai: %d muc", len(set(found)))
 
 
-def run(data_dir: str, once: bool = False) -> None:
+def run(data_dir: str, once: bool = False, reason: str = "Đang chạy") -> None:
+    from . import accounts as A
+    from . import health as H
+    user = A.current_user()
+    last_hb = 0.0
     cfg_path = os.path.join(data_dir, "config.json")
     usage = UsageStore(os.path.join(data_dir, "usage.json"))
     last_lock = 0.0
@@ -235,6 +239,8 @@ def run(data_dir: str, once: bool = False) -> None:
             if cfg["blocked_games"]:
                 for name in games.kill_blocked(cfg["blocked_games"]):
                     logging.info("Da dong game bi chan: %s", name)
+            for name in games.kill_named(cfg.get("blocked_names", [])):
+                logging.info("Da dong ung dung theo ten phu huynh nhap: %s", name)
 
             if time.time() - last_policy >= POLICY_EVERY:
                 last_policy = time.time()
@@ -247,7 +253,7 @@ def run(data_dir: str, once: bool = False) -> None:
                 if remaining > threshold:
                     warned = False  # duoc cong them gio thi canh bao lai o lan sau
                 elif not warned:
-                    W.notify_corner("Nam Linh Digital",
+                    W.notify_corner("Nam Linh Shield",
                                     f"Còn khoảng {int(remaining // 60)} phút dùng máy hôm nay. "
                                     "Hết giờ máy sẽ tự khóa.")
                     logging.info("Canh bao: con %d giay", remaining)
@@ -278,6 +284,10 @@ def run(data_dir: str, once: bool = False) -> None:
                 pending_acks = _remote_sync(data_dir, usage, today, cfg, u, status, pending_acks)
         except Exception:
             logging.exception("Loi trong vong lap")
+
+        if time.time() - last_hb >= 30:
+            last_hb = time.time()
+            H.write(data_dir, H.USER_FILE, {"running": True, "user": user, "reason": reason})
 
         if once:
             break

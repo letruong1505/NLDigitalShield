@@ -10,7 +10,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      WIN_VER: 1.4.${{ github.run_number }}
+      WIN_VER: 1.5.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,7 +31,7 @@ jobs:
         run: 'Set-Content -Path shield\buildinfo.py -Value "VERSION = ''$env:WIN_VER''" -Encoding utf8'
 
       - name: Build exe
-        run: python -m PyInstaller --onefile --console --name NamLinhShield --icon assets\app.ico --collect-all customtkinter --add-data "shield\data;shield\data" --add-data "assets\app.ico;assets" run_shield.py
+        run: python -m PyInstaller --onefile --noconsole --name NamLinhShield --icon assets\app.ico --collect-all customtkinter --add-data "shield\data;shield\data" --add-data "assets\app.ico;assets" run_shield.py
 
       - uses: actions/upload-artifact@v4
         with:

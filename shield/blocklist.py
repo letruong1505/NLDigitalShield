@@ -28,6 +28,14 @@ def read_domains(path: str) -> list:
     return out
 
 
+# Nhom chan co san (v1.5). Thu tu = thu tu uu tien khi cat theo gioi han 1000 muc cua trinh duyet.
+CATEGORY_FILES = [
+    ("block_adult", "adult.txt"),
+    ("block_social", "social.txt"),
+    ("block_video", "video.txt"),
+    ("block_game_web", "games_web.txt"),
+]
+
 MAX_POLICY_ENTRIES = 1000  # Chrome/Edge bo qua ca chinh sach neu danh sach vuot gioi han
 
 
@@ -43,6 +51,9 @@ def domains_for(cfg: dict, data_dir: str, limit: int = MAX_POLICY_ENTRIES) -> li
         domains += SHORTS_PATHS
     domains += [d for d in cfg.get("blocked_sites", []) if isinstance(d, str)]
     domains += read_domains(os.path.join(data_dir, EXTRA_FILE))
+    for key, fname in CATEGORY_FILES:
+        if cfg.get(key, False):
+            domains += read_domains(os.path.join(HERE, "data", fname))
     if cfg.get("block_gambling", True):
         domains += read_domains(os.path.join(HERE, "data", "gambling.txt"))
 

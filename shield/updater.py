@@ -1,4 +1,4 @@
-"""Tu cap nhat Nam Linh Digital tren Windows.
+"""Tu cap nhat Nam Linh Shield tren Windows.
 
 Luong: doc latest.json tren R2 -> so sanh phien ban -> tai installer ve -> kiem tra sha256
 -> chay installer im lang. Chi nhan installer tu dung thu muc R2 cua minh.

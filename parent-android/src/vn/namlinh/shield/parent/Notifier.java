@@ -56,7 +56,7 @@ public final class Notifier {
     public static Notification watching(Context ctx) throws Exception {
         return builder(ctx, CH_WATCH)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Nam Linh Digital dang theo doi")
+                .setContentTitle("Nam Linh Shield dang theo doi")
                 .setContentText("Se bao khi con xin them gio")
                 .setContentIntent(openApp(ctx))
                 .setOngoing(true)
@@ -92,6 +92,23 @@ public final class Notifier {
             ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id, n);
         } catch (Exception e) {
             // Bo qua loi thong bao.
+        }
+    }
+
+    /** Dien thoai cua con vua cai ung dung moi: dang khoa, cho phu huynh duyet. */
+    public static void newApp(Context ctx, int id, String device, String app) {
+        try {
+            Notification n = builder(ctx, CH_REQUEST)
+                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle(device + " vừa cài " + app)
+                    .setContentText("Ứng dụng đang bị khóa. Mở app để cho phép hoặc chặn.")
+                    .setContentIntent(openApp(ctx))
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .build();
+            ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id, n);
+        } catch (Exception e) {
+            // Bo qua loi thong bao, khong lam dung dich vu.
         }
     }
 

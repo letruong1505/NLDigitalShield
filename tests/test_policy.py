@@ -114,6 +114,7 @@ class BlocklistTest(unittest.TestCase):
             cfg["block_youtube"] = False
             cfg["block_shorts"] = False
             cfg["block_gambling"] = False
+            cfg["block_adult"] = False  # v1.5: nhom nguoi lon bat mac dinh
             self.assertEqual(blocklist.domains_for(cfg, d), [])
 
     def test_extra_file_is_merged_and_deduplicated(self):

@@ -145,6 +145,22 @@ test("snapshot duoc lam sach va gioi han, parent doc duoc", async () => {
   assert.equal(snap.extra_field, undefined);
 });
 
+test("vi tri tu dien thoai cua con duoc lam sach, sai thi bo", async () => {
+  const env = await setup();
+  const send = (location) => call(env, "POST", "/api/device/sync", {
+    device: DEV, secret: SECRET,
+    body: { status: { date: "2026-12-24", state: "ok", snapshot: { location, platform: "android" } } },
+  });
+  await send({ lat: 18.6796123, lng: 105.6813456, acc: 23.4, at: "08:15 24/12", extra: 1 });
+  let list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  let snap = list.data.devices[0].status.snapshot;
+  assert.deepEqual(snap.location, { lat: 18.67961, lng: 105.68135, acc: 23, at: "08:15 24/12" });
+  assert.equal(snap.platform, "android");
+  await send({ lat: 999, lng: 1 });
+  list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(list.data.devices[0].status.snapshot.location, null);
+});
+
 test("ghep QR: may con tao ma, app doi ma lay token rieng, ma dung mot lan", async () => {
   const env = await setup();
   const pc = await call(env, "POST", "/api/device/pair-code", { device: DEV, secret: SECRET });
@@ -401,4 +417,204 @@ test("chinh sach: chan trang web va ung dung; ten sai bi tu choi", async () => {
     const r = await call(env, "POST", "/api/parent/policy", { token: PARENT, body: { device_id: DEV, policy } });
     assert.equal(r.status, 400, JSON.stringify(policy));
   }
+});
+
+test("dien thoai cua con tu dang ky, phu huynh quet QR nhan may, khong can may tinh", async () => {
+  const env = makeEnv(PARENT);
+  const PHONE = "dev-aaaaaaaaaaaa";
+  const PSEC = "p".repeat(64);
+  const e = await call(env, "POST", "/api/device/enroll", { body: { device_id: PHONE, secret: PSEC, name: "DT cua Bao" } });
+  assert.equal(e.status, 200);
+  assert.ok(env.NLS_KV.ttl.get("dev:" + PHONE) > 0, "may chua nhan phai tu het han");
+  const s1 = await call(env, "POST", "/api/device/sync", { device: PHONE, secret: PSEC, body: {} });
+  assert.equal(s1.status, 200);
+  assert.equal(s1.data.linked, false);
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: PHONE, secret: PSEC });
+  assert.equal(pc.status, 200);
+  // Truoc khi nhan: may khong hien trong danh sach cua phu huynh nao.
+  const before = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(before.data.devices.length, 0);
+  const pair = await call(env, "POST", "/api/parent/pair", { body: { code: pc.data.code, name: "Bao" } });
+  assert.equal(pair.status, 200);
+  assert.ok(pair.data.token);
+  assert.equal(env.NLS_KV.ttl.get("dev:" + PHONE), undefined, "may da nhan khong het han");
+  const after = await call(env, "GET", "/api/parent/devices", { token: pair.data.token });
+  assert.deepEqual(after.data.devices.map((d) => d.id), [PHONE]);
+  const s2 = await call(env, "POST", "/api/device/sync", { device: PHONE, secret: PSEC, body: {} });
+  assert.equal(s2.data.linked, true);
+});
+
+test("tu dang ky: khong ghi de may da co, kiem tra dau vao, gioi han moi gio", async () => {
+  const env = await setup();
+  const dup = await call(env, "POST", "/api/device/enroll", { body: { device_id: DEV, secret: "x".repeat(40) } });
+  assert.equal(dup.status, 409);
+  const bad = await call(env, "POST", "/api/device/enroll", { body: { device_id: "abc", secret: "x".repeat(40) } });
+  assert.equal(bad.status, 400);
+  let last = 0;
+  for (let i = 0; i < 25; i++) {
+    const id = "dev-" + String(i).padStart(12, "0");
+    last = (await call(env, "POST", "/api/device/enroll", { body: { device_id: id, secret: "y".repeat(40) } })).status;
+  }
+  assert.equal(last, 429);
+  // May cu (dang ky boi phu huynh) van bao da lien ket.
+  const s = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(s.data.linked, true);
+});
+
+// ---- Gia dinh: moi phu huynh chi thay may cua minh ----
+async function enrollAndCode(env, id, secret) {
+  await call(env, "POST", "/api/device/enroll", { body: { device_id: id, secret } });
+  const pc = await call(env, "POST", "/api/device/pair-code", { device: id, secret });
+  return pc.data.code;
+}
+
+test("hai gia dinh khong thay may cua nhau, token chung van thay het", async () => {
+  const env = makeEnv(PARENT);
+  const A = "dev-aaaaaaaaaaa1", B = "dev-bbbbbbbbbbb1", SA = "a".repeat(40), SB = "b".repeat(40);
+  const pa = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, A, SA) } });
+  const pb = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, B, SB) } });
+  assert.equal(pa.data.family_new, true);
+  const la = await call(env, "GET", "/api/parent/devices", { token: pa.data.token });
+  const lb = await call(env, "GET", "/api/parent/devices", { token: pb.data.token });
+  assert.deepEqual(la.data.devices.map((d) => d.id), [A]);
+  assert.deepEqual(lb.data.devices.map((d) => d.id), [B]);
+  // Gia dinh A khong ra lenh, dat chinh sach hay dang ky de len may cua B duoc.
+  assert.equal((await call(env, "POST", "/api/parent/command", { token: pa.data.token, body: { device_id: B, type: "lock_now" } })).status, 404);
+  assert.equal((await call(env, "POST", "/api/parent/policy", { token: pa.data.token, body: { device_id: B, policy: {} } })).status, 404);
+  assert.equal((await call(env, "POST", "/api/device/register", { token: pa.data.token, body: { device_id: B, secret: "x".repeat(40) } })).status, 403);
+  const all = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(all.data.devices.length, 2);
+});
+
+test("app da co token quet them may: may vao cung gia dinh; moi nguoi than bang ma", async () => {
+  const env = makeEnv(PARENT);
+  const A = "dev-aaaaaaaaaaa2", C = "dev-ccccccccccc2", S = "s".repeat(40);
+  const first = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, A, S) } });
+  const second = await call(env, "POST", "/api/parent/pair", { token: first.data.token, body: { code: await enrollAndCode(env, C, S) } });
+  assert.equal(second.data.family_new, false);
+  const l = await call(env, "GET", "/api/parent/devices", { token: second.data.token });
+  assert.deepEqual(l.data.devices.map((d) => d.id).sort(), [A, C]);
+  const inv = await call(env, "POST", "/api/parent/invite", { token: first.data.token });
+  assert.equal(inv.status, 200);
+  const join = await call(env, "POST", "/api/parent/join", { body: { code: inv.data.code } });
+  assert.equal(join.status, 200);
+  const lm = await call(env, "GET", "/api/parent/devices", { token: join.data.token });
+  assert.equal(lm.data.devices.length, 2);
+  // Ma moi dung mot lan.
+  assert.equal((await call(env, "POST", "/api/parent/join", { body: { code: inv.data.code } })).status, 404);
+  // Token quan tri khong tao ma moi.
+  assert.equal((await call(env, "POST", "/api/parent/invite", { token: PARENT })).status, 400);
+});
+
+test("token cu (khong co gia dinh) van thay may cu chua co gia dinh", async () => {
+  const env = await setup(); // may DEV dang ky bang token chung, chua co gia dinh
+  await env.NLS_KV.put("ptok:" + (await sha(OLD)), JSON.stringify({ created: 1 }));
+  const l = await call(env, "GET", "/api/parent/devices", { token: OLD });
+  assert.deepEqual(l.data.devices.map((d) => d.id), [DEV]);
+});
+
+const OLD = "old-token-truoc-1-5";
+async function sha(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---- Chinh sach: chan theo ten va nhom ----
+test("chinh sach nhan ten game tu nhap va cac nhom chan", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/parent/policy", {
+    token: PARENT, body: { device_id: DEV, policy: { blocked_names: ["Tài Xỉu", "tài xỉu", " Sunwin "], block_social: true, safe_search: false } },
+  });
+  assert.equal(r.status, 200);
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.deepEqual(sync.data.policy.blocked_names, ["Tài Xỉu", "Sunwin"]);
+  assert.equal(sync.data.policy.block_social, true);
+  assert.equal(sync.data.policy.safe_search, false);
+  assert.equal(sync.data.policy.block_adult, true);
+  const bad = await call(env, "POST", "/api/parent/policy", { token: PARENT, body: { device_id: DEV, policy: { blocked_names: ["x"] } } });
+  assert.equal(bad.status, 400);
+});
+
+// ---- Mua ban quyen ----
+async function family(env) {
+  const A = "dev-5a0aaaaaaaa1", S = "z".repeat(40);
+  const pa = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, A, S) } });
+  return { token: pa.data.token, phone: A };
+}
+const buyer = { buyer_name: "Nguyen Van A", buyer_phone: "0900000000", agree: true };
+
+test("chua dat gia thi bao chua mo ban", async () => {
+  const env = makeEnv(PARENT);
+  const cat = await call(env, "GET", "/api/shop/catalog");
+  assert.equal(cat.data.open, false);
+  assert.equal(cat.data.products.find((x) => x.id === "pc").price, null);
+  const { token } = await family(env);
+  const r = await call(env, "POST", "/api/parent/order", { token, body: { product: "pc", ...buyer } });
+  assert.equal(r.status, 409);
+});
+
+test("mua cho dien thoai: SePay bao co thi gia han ban quyen; trung giao dich khong cong hai lan", async () => {
+  const env = Object.assign(makeEnv(PARENT), { PRICE_PC: "300.000", PRICE_PHONE: "200000", BANK_ACC: "0001", BANK_NAME: "MBBank", SEPAY_API_KEY: "k" });
+  const { token, phone } = await family(env);
+  // Sai loai may (ban quyen may tinh cho dien thoai) bi tu choi.
+  assert.equal((await call(env, "POST", "/api/parent/order", { token, body: { product: "pc", device_id: phone, ...buyer } })).status, 400);
+  assert.equal((await call(env, "POST", "/api/parent/order", { token, body: { product: "phone", device_id: phone, buyer_name: "A" } })).status, 400);
+  const o = await call(env, "POST", "/api/parent/order", { token, body: { product: "phone", device_id: phone, ...buyer } });
+  assert.equal(o.status, 200);
+  assert.equal(o.data.order.amount, 200000);
+  assert.match(o.data.qr_url, /qr\.sepay\.vn/);
+  const code = o.data.order.code;
+  const hook = (id, amount, key = "k") => new Request("https://relay.test/api/shop/sepay", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Apikey " + key },
+    body: JSON.stringify({ id, transferType: "in", transferAmount: amount, content: "CK " + code.toLowerCase() + " thanh toan" }),
+  });
+  const { default: worker } = await import("../src/worker.js");
+  assert.equal((await worker.fetch(hook(1, 200000, "sai"), env)).status, 401);
+  assert.equal((await worker.fetch(hook(1, 200000), env)).status, 200);
+  await worker.fetch(hook(1, 200000), env);
+  const list = await call(env, "GET", "/api/parent/devices", { token });
+  const until = list.data.devices[0].license_until;
+  assert.ok(until > Date.now() + 360 * 24 * 3600 * 1000 && until < Date.now() + 370 * 24 * 3600 * 1000);
+  const orders = await call(env, "GET", "/api/parent/orders", { token });
+  assert.equal(orders.data.orders[0].status, "paid");
+});
+
+test("mua chua gan may thanh ban quyen cho, gan sau duoc; gia dinh khac khong xem duoc don", async () => {
+  const env = Object.assign(makeEnv(PARENT), { PRICE_PHONE: "200000", BANK_ACC: "0001", BANK_NAME: "MBBank", SEPAY_API_KEY: "k" });
+  const { token, phone } = await family(env);
+  const o = await call(env, "POST", "/api/parent/order", { token, body: { product: "phone", ...buyer } });
+  const { default: worker } = await import("../src/worker.js");
+  await worker.fetch(new Request("https://relay.test/api/shop/sepay", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Apikey k" },
+    body: JSON.stringify({ id: 9, transferType: "in", transferAmount: 200000, content: o.data.order.code }),
+  }), env);
+  const before = await call(env, "GET", "/api/parent/orders", { token });
+  assert.equal(before.data.credits.phone, 1);
+  const g = await call(env, "POST", "/api/parent/assign-license", { token, body: { product: "phone", device_id: phone } });
+  assert.equal(g.status, 200);
+  assert.equal((await call(env, "POST", "/api/parent/assign-license", { token, body: { product: "phone", device_id: phone } })).status, 409);
+  const other = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, "dev-5b0bbbbbbbb1", "y".repeat(40)) } });
+  const ol = await call(env, "GET", "/api/parent/orders", { token: other.data.token });
+  assert.equal(ol.data.orders.length, 0);
+});
+
+// ---- Duyet ung dung moi cai tren dien thoai cua con ----
+test("ung dung moi cai: may con xin duyet, phu huynh cho phep thanh lenh allow_app", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { type: "app", pkg: "com.vng.game", label: "Game <b>X</b>" } });
+  assert.equal(r.status, 200);
+  await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { type: "app", pkg: "com.vng.game", label: "Game X" } });
+  assert.equal((await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { type: "app", pkg: "khong hop le" } })).status, 400);
+  const list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  const reqs = list.data.devices[0].requests;
+  assert.equal(reqs.length, 1);
+  assert.equal(reqs[0].label, "Game bX/b");
+  const c = await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "allow_app", pkg: "com.vng.game", request_id: reqs[0].id } });
+  assert.equal(c.status, 200);
+  assert.equal(c.data.command.pkg, "com.vng.game");
+  const after = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(after.data.devices[0].requests.length, 0);
+  assert.equal((await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "deny_app" } })).status, 400);
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(sync.data.policy === null || sync.data.policy === undefined || sync.data.policy.approve_new_apps !== false, true);
 });

@@ -73,7 +73,8 @@ public class WatchService extends Service {
             for (RelayClient.Pending p : RelayClient.pendingRequests(json)) {
                 current.add(p.id);
                 if (!seen.contains(p.id)) {
-                    Notifier.request(this, 1000 + (n++ % 50), p.device, p.minutes);
+                    if (p.isApp()) Notifier.newApp(this, 1000 + (n++ % 50), p.device, p.label);
+                    else Notifier.request(this, 1000 + (n++ % 50), p.device, p.minutes);
                     seen.add(p.id);
                 }
             }
