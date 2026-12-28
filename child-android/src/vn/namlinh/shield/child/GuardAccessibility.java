@@ -89,11 +89,27 @@ public class GuardAccessibility extends AccessibilityService {
     private void decide(String pkg) {
         if (st == null || st.paused()) { hideOverlay(); return; }
         if (SETTINGS.contains(pkg)) guardSettings(pkg);
-        if (st.blockedApps().contains(pkg) && !ALWAYS_ALLOWED.contains(pkg)) {
+        if ((st.blockedApps().contains(pkg) || Rules.nameBlocked(labelOf(pkg), pkg, st.blockedNames()))
+                && !ALWAYS_ALLOWED.contains(pkg) && !SETTINGS.contains(pkg) && !pkg.equals(getPackageName())) {
             performGlobalAction(GLOBAL_ACTION_HOME);
             Toast.makeText(this, "Ứng dụng này đã bị phụ huynh chặn", Toast.LENGTH_SHORT).show();
         }
         update();
+    }
+
+    private final java.util.Map<String, String> labels = new java.util.HashMap<String, String>();
+
+    private String labelOf(String pkg) {
+        String l = labels.get(pkg);
+        if (l != null) return l;
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            l = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (Exception e) {
+            l = "";
+        }
+        labels.put(pkg, l);
+        return l;
     }
 
     /** Khong cho tat Tro nang, go app hay tat quan tri thiet bi cua Nam Linh khi chua mo khoa PIN. */

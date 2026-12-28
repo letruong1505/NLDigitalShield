@@ -518,3 +518,82 @@ async function sha(text) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+// ---- Chinh sach: chan theo ten va nhom ----
+test("chinh sach nhan ten game tu nhap va cac nhom chan", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/parent/policy", {
+    token: PARENT, body: { device_id: DEV, policy: { blocked_names: ["Tài Xỉu", "tài xỉu", " Sunwin "], block_social: true, safe_search: false } },
+  });
+  assert.equal(r.status, 200);
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.deepEqual(sync.data.policy.blocked_names, ["Tài Xỉu", "Sunwin"]);
+  assert.equal(sync.data.policy.block_social, true);
+  assert.equal(sync.data.policy.safe_search, false);
+  assert.equal(sync.data.policy.block_adult, true);
+  const bad = await call(env, "POST", "/api/parent/policy", { token: PARENT, body: { device_id: DEV, policy: { blocked_names: ["x"] } } });
+  assert.equal(bad.status, 400);
+});
+
+// ---- Mua ban quyen ----
+async function family(env) {
+  const A = "dev-5a0aaaaaaaa1", S = "z".repeat(40);
+  const pa = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, A, S) } });
+  return { token: pa.data.token, phone: A };
+}
+const buyer = { buyer_name: "Nguyen Van A", buyer_phone: "0900000000", agree: true };
+
+test("chua dat gia thi bao chua mo ban", async () => {
+  const env = makeEnv(PARENT);
+  const cat = await call(env, "GET", "/api/shop/catalog");
+  assert.equal(cat.data.open, false);
+  assert.equal(cat.data.products.find((x) => x.id === "pc").price, null);
+  const { token } = await family(env);
+  const r = await call(env, "POST", "/api/parent/order", { token, body: { product: "pc", ...buyer } });
+  assert.equal(r.status, 409);
+});
+
+test("mua cho dien thoai: SePay bao co thi gia han ban quyen; trung giao dich khong cong hai lan", async () => {
+  const env = Object.assign(makeEnv(PARENT), { PRICE_PC: "300.000", PRICE_PHONE: "200000", BANK_ACC: "0001", BANK_NAME: "MBBank", SEPAY_API_KEY: "k" });
+  const { token, phone } = await family(env);
+  // Sai loai may (ban quyen may tinh cho dien thoai) bi tu choi.
+  assert.equal((await call(env, "POST", "/api/parent/order", { token, body: { product: "pc", device_id: phone, ...buyer } })).status, 400);
+  assert.equal((await call(env, "POST", "/api/parent/order", { token, body: { product: "phone", device_id: phone, buyer_name: "A" } })).status, 400);
+  const o = await call(env, "POST", "/api/parent/order", { token, body: { product: "phone", device_id: phone, ...buyer } });
+  assert.equal(o.status, 200);
+  assert.equal(o.data.order.amount, 200000);
+  assert.match(o.data.qr_url, /qr\.sepay\.vn/);
+  const code = o.data.order.code;
+  const hook = (id, amount, key = "k") => new Request("https://relay.test/api/shop/sepay", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Apikey " + key },
+    body: JSON.stringify({ id, transferType: "in", transferAmount: amount, content: "CK " + code.toLowerCase() + " thanh toan" }),
+  });
+  const { default: worker } = await import("../src/worker.js");
+  assert.equal((await worker.fetch(hook(1, 200000, "sai"), env)).status, 401);
+  assert.equal((await worker.fetch(hook(1, 200000), env)).status, 200);
+  await worker.fetch(hook(1, 200000), env);
+  const list = await call(env, "GET", "/api/parent/devices", { token });
+  const until = list.data.devices[0].license_until;
+  assert.ok(until > Date.now() + 360 * 24 * 3600 * 1000 && until < Date.now() + 370 * 24 * 3600 * 1000);
+  const orders = await call(env, "GET", "/api/parent/orders", { token });
+  assert.equal(orders.data.orders[0].status, "paid");
+});
+
+test("mua chua gan may thanh ban quyen cho, gan sau duoc; gia dinh khac khong xem duoc don", async () => {
+  const env = Object.assign(makeEnv(PARENT), { PRICE_PHONE: "200000", BANK_ACC: "0001", BANK_NAME: "MBBank", SEPAY_API_KEY: "k" });
+  const { token, phone } = await family(env);
+  const o = await call(env, "POST", "/api/parent/order", { token, body: { product: "phone", ...buyer } });
+  const { default: worker } = await import("../src/worker.js");
+  await worker.fetch(new Request("https://relay.test/api/shop/sepay", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Apikey k" },
+    body: JSON.stringify({ id: 9, transferType: "in", transferAmount: 200000, content: o.data.order.code }),
+  }), env);
+  const before = await call(env, "GET", "/api/parent/orders", { token });
+  assert.equal(before.data.credits.phone, 1);
+  const g = await call(env, "POST", "/api/parent/assign-license", { token, body: { product: "phone", device_id: phone } });
+  assert.equal(g.status, 200);
+  assert.equal((await call(env, "POST", "/api/parent/assign-license", { token, body: { product: "phone", device_id: phone } })).status, 409);
+  const other = await call(env, "POST", "/api/parent/pair", { body: { code: await enrollAndCode(env, "dev-5b0bbbbbbbb1", "y".repeat(40)) } });
+  const ol = await call(env, "GET", "/api/parent/orders", { token: other.data.token });
+  assert.equal(ol.data.orders.length, 0);
+});

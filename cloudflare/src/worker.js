@@ -354,6 +354,7 @@ function pickStatus(s) {
 }
 
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_POLICY_SITES = 300;
 const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,63}$/;
 const EXE_RE = /^[A-Za-z0-9 _.+()-]{1,120}\.exe$/i;
 
@@ -384,7 +385,7 @@ function cleanPolicy(p) {
   }
   const sites = [];
   if (p.blocked_sites !== undefined) {
-    if (!Array.isArray(p.blocked_sites) || p.blocked_sites.length > 100) throw new Error("danh sach trang web khong hop le");
+    if (!Array.isArray(p.blocked_sites) || p.blocked_sites.length > MAX_POLICY_SITES) throw new Error("danh sach trang web khong hop le");
     for (const d of p.blocked_sites) {
       const host = String(d || "").trim().toLowerCase();
       if (!DOMAIN_RE.test(host)) throw new Error("ten mien khong hop le");
@@ -400,9 +401,25 @@ function cleanPolicy(p) {
       if (!apps.some((x) => x.toLowerCase() === exe.toLowerCase())) apps.push(exe);
     }
   }
+  // Ten game/ung dung phu huynh tu nhap (vd. game danh bai doi thuong): may con chan theo ten.
+  const names = [];
+  if (p.blocked_names !== undefined) {
+    if (!Array.isArray(p.blocked_names) || p.blocked_names.length > 100) throw new Error("danh sach ten khong hop le");
+    for (const n of p.blocked_names) {
+      const name = String(n || "").trim().replace(/\s+/g, " ");
+      if (name.length < 2 || name.length > 60 || /[<>"\\]/.test(name)) throw new Error("ten game khong hop le");
+      if (!names.some((x) => x.toLowerCase() === name.toLowerCase())) names.push(name);
+    }
+  }
   return {
     blocked_sites: sites,
     blocked_apps: apps,
+    blocked_names: names,
+    block_adult: bool(p.block_adult, true),
+    block_social: bool(p.block_social, false),
+    block_video: bool(p.block_video, false),
+    block_game_web: bool(p.block_game_web, false),
+    safe_search: bool(p.safe_search, true),
     daily_limit_minutes: int(p.daily_limit_minutes, 0, 1440, 120),
     start: time(p.start, "07:00"),
     end: time(p.end, "21:00"),
@@ -413,6 +430,62 @@ function cleanPolicy(p) {
     block_gambling: bool(p.block_gambling, true),
     track_apps: bool(p.track_apps, true),
   };
+}
+
+// ---- Mua ban quyen trong app phu huynh (v1.5) ----
+// Gia dat bang bien moi truong PRICE_PC / PRICE_PHONE (dong, de trong = chua mo ban).
+// Thanh toan chuyen khoan qua SePay: webhook /api/shop/sepay xac nhan, bao ve bang SEPAY_API_KEY.
+const PRODUCTS = {
+  pc: { name: "Máy tính Windows của con", platform: "windows", env: "PRICE_PC" },
+  phone: { name: "Điện thoại Android của con", platform: "android", env: "PRICE_PHONE" },
+};
+const ORDER_RE = /NLS[A-Z0-9]{6}/;
+const DAY_MS = 24 * 3600 * 1000;
+
+function priceOf(env, product) {
+  const n = Number(String(env[PRODUCTS[product].env] || "").replace(/[^0-9]/g, ""));
+  return Number.isInteger(n) && n >= 1000 ? n : null;
+}
+
+function licenseMonths(env) {
+  const n = Number(env.LICENSE_MONTHS);
+  return Number.isInteger(n) && n >= 1 && n <= 36 ? n : 12;
+}
+
+function shopOpen(env) {
+  return Boolean(env.BANK_ACC && env.BANK_NAME);
+}
+
+function platformOf(dev) {
+  const sn = dev && dev.status && dev.status.snapshot;
+  return dev.platform || (sn && sn.platform) || "windows";
+}
+
+function newOrderCode() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return "NLS" + [...crypto.getRandomValues(new Uint8Array(6))].map((b) => abc[b % abc.length]).join("");
+}
+
+function extendLicense(dev, months) {
+  const base = Math.max(Date.now(), Number(dev.license_until) || 0);
+  const d = new Date(base);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  dev.license_until = d.getTime();
+}
+
+function publicOrder(o) {
+  return {
+    code: o.code, product: o.product, device_id: o.device_id || null, amount: o.amount,
+    status: o.status, created: o.created, paid_at: o.paid_at || null,
+  };
+}
+
+async function familyOrders(env, family) {
+  return (await env.NLS_KV.get("famorders:" + family, "json")) || [];
+}
+
+async function familyCredits(env, family) {
+  return (await env.NLS_KV.get("famcredit:" + family, "json")) || { pc: 0, phone: 0 };
 }
 
 function publicDevice(id, dev) {
@@ -426,6 +499,8 @@ function publicDevice(id, dev) {
     has_totp: Boolean(dev.totp),
     policy: dev.policy || null,
     policy_version: dev.policy_version || 0,
+    platform: platformOf(dev),
+    license_until: dev.license_until || null,
   };
 }
 
@@ -475,6 +550,7 @@ export default {
         if (await getDevice(env, b.device_id)) return json({ error: "may da ton tai" }, 409);
         await putDevice(env, b.device_id, {
           name: String(b.name || "Dien thoai cua con").slice(0, 60),
+          platform: "android",
           secret_hash: await sha256hex(b.secret),
           status: null, last_seen: null, commands: [], requests: [],
           created: Date.now(), claimed: false,
@@ -786,6 +862,123 @@ export default {
         dev.commands = dev.commands.slice(-50);
         await putDevice(env, b.device_id, dev);
         return json({ ok: true, command: cmd });
+      }
+
+      // Bang gia (khong can dang nhap). Gia null = chua mo ban.
+      if (m === "GET" && p === "/api/shop/catalog") {
+        const products = Object.keys(PRODUCTS).map((id) => ({
+          id, name: PRODUCTS[id].name, platform: PRODUCTS[id].platform, price: priceOf(env, id), months: licenseMonths(env),
+        }));
+        return json({ open: shopOpen(env), products });
+      }
+
+      // Phu huynh tao don mua ban quyen cho mot may cua gia dinh (hoac gan sau).
+      if (m === "POST" && p === "/api/parent/order") {
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
+        if (pa.admin) return json({ error: "token quan tri khong mua duoc" }, 400);
+        const b = await readJson(req);
+        if (!b || !PRODUCTS[b.product]) return json({ error: "bad request" }, 400);
+        if (b.agree !== true) return json({ error: "can dong y dieu khoan" }, 400);
+        const buyerName = String(b.buyer_name || "").trim().slice(0, 80);
+        const buyerPhone = String(b.buyer_phone || "").replace(/[^0-9+]/g, "");
+        if (buyerName.length < 2 || !/^\+?[0-9]{9,12}$/.test(buyerPhone)) {
+          return json({ error: "can ho ten va so dien thoai" }, 400);
+        }
+        const amount = priceOf(env, b.product);
+        if (!shopOpen(env) || amount === null) return json({ error: "chua mo ban, gia se cap nhat sau" }, 409);
+        let deviceId = null;
+        if (b.device_id) {
+          if (!DEVICE_ID_RE.test(b.device_id)) return json({ error: "bad request" }, 400);
+          const dev = await getDevice(env, b.device_id);
+          if (!canSee(pa, dev)) return json({ error: "khong tim thay may" }, 404);
+          if (platformOf(dev) !== PRODUCTS[b.product].platform) return json({ error: "loai ban quyen khong hop voi may" }, 400);
+          deviceId = b.device_id;
+        }
+        if (await overLimit(req, env, "ord", 20)) return json({ error: "thu lai sau" }, 429);
+        let code = newOrderCode();
+        while (await env.NLS_KV.get("order:" + code)) code = newOrderCode();
+        const order = {
+          code, family: pa.family, product: b.product, device_id: deviceId, amount, months: licenseMonths(env),
+          status: "pending", created: Date.now(), buyer_name: buyerName, buyer_phone: buyerPhone,
+        };
+        await env.NLS_KV.put("order:" + code, JSON.stringify(order));
+        const list = await familyOrders(env, pa.family);
+        list.unshift(code);
+        await env.NLS_KV.put("famorders:" + pa.family, JSON.stringify(list.slice(0, 50)));
+        const q = new URLSearchParams({ acc: env.BANK_ACC, bank: env.BANK_NAME, amount: String(amount), des: code });
+        return json({
+          order: publicOrder(order), bank_acc: env.BANK_ACC, bank_name: env.BANK_NAME,
+          account_name: env.ACCOUNT_NAME || "", transfer_content: code, qr_url: "https://qr.sepay.vn/img?" + q.toString(),
+        });
+      }
+
+      // Phu huynh xem don hang, ban quyen chua gan.
+      if (m === "GET" && p === "/api/parent/orders") {
+        const pa = await parentAuth(req, env);
+        if (!pa) return json({ error: "unauthorized" }, 401);
+        if (pa.admin) return json({ orders: [], credits: { pc: 0, phone: 0 } });
+        const orders = [];
+        for (const code of await familyOrders(env, pa.family)) {
+          const o = await env.NLS_KV.get("order:" + code, "json");
+          if (o) orders.push(publicOrder(o));
+        }
+        return json({ orders, credits: await familyCredits(env, pa.family) });
+      }
+
+      // Gan mot ban quyen da mua (chua gan may) cho mot may cua gia dinh.
+      if (m === "POST" && p === "/api/parent/assign-license") {
+        const pa = await parentAuth(req, env);
+        if (!pa || pa.admin) return json({ error: "unauthorized" }, 401);
+        const b = await readJson(req);
+        if (!b || !PRODUCTS[b.product] || !DEVICE_ID_RE.test(b.device_id)) return json({ error: "bad request" }, 400);
+        const dev = await getDevice(env, b.device_id);
+        if (!canSee(pa, dev)) return json({ error: "khong tim thay may" }, 404);
+        if (platformOf(dev) !== PRODUCTS[b.product].platform) return json({ error: "loai ban quyen khong hop voi may" }, 400);
+        const credits = await familyCredits(env, pa.family);
+        if (!(credits[b.product] > 0)) return json({ error: "khong con ban quyen chua gan" }, 409);
+        credits[b.product] -= 1;
+        await env.NLS_KV.put("famcredit:" + pa.family, JSON.stringify(credits));
+        extendLicense(dev, licenseMonths(env));
+        await putDevice(env, b.device_id, dev);
+        return json({ ok: true, license_until: dev.license_until });
+      }
+
+      // SePay bao co tien vao tai khoan. Chi nhan khi dung khoa SEPAY_API_KEY.
+      if (m === "POST" && p === "/api/shop/sepay") {
+        if (!env.SEPAY_API_KEY || req.headers.get("authorization") !== "Apikey " + env.SEPAY_API_KEY) {
+          return json({ success: false, error: "unauthorized" }, 401);
+        }
+        const b = await readJson(req);
+        if (!b || b.transferType !== "in") return json({ success: true, note: "bo qua" });
+        const txId = String(b.id || "");
+        if (txId && (await env.NLS_KV.get("sepay:" + txId))) return json({ success: true, note: "da xu ly" });
+        const match = String(b.content || b.description || "").toUpperCase().replace(/[^A-Z0-9]/g, "").match(ORDER_RE);
+        if (!match) return json({ success: true, note: "khong co ma don" });
+        const order = await env.NLS_KV.get("order:" + match[0], "json");
+        if (!order) return json({ success: true, note: "khong tim thay don" });
+        if (txId) await env.NLS_KV.put("sepay:" + txId, match[0], { expirationTtl: 90 * 24 * 3600 });
+        if (order.status === "paid") return json({ success: true, note: "don da thanh toan" });
+        if (Number(b.transferAmount) < order.amount) {
+          order.status = "underpaid";
+          order.received = Number(b.transferAmount) || 0;
+          await env.NLS_KV.put("order:" + order.code, JSON.stringify(order));
+          return json({ success: true, note: "thieu tien" });
+        }
+        order.status = "paid";
+        order.paid_at = Date.now();
+        const dev = order.device_id ? await getDevice(env, order.device_id) : null;
+        if (dev && familyOf(dev) === order.family) {
+          extendLicense(dev, order.months || licenseMonths(env));
+          await putDevice(env, order.device_id, dev);
+          order.license_until = dev.license_until;
+        } else {
+          const credits = await familyCredits(env, order.family);
+          credits[order.product] = (credits[order.product] || 0) + 1;
+          await env.NLS_KV.put("famcredit:" + order.family, JSON.stringify(credits));
+        }
+        await env.NLS_KV.put("order:" + order.code, JSON.stringify(order));
+        return json({ success: true });
       }
 
       return json({ error: "not found" }, 404);

@@ -12,6 +12,10 @@ public class RulesTest {
     }
 
     public static void main(String[] a) {
+        java.util.List<String> names = java.util.Arrays.asList("Tài Xỉu", "sunwin", "ga");
+        check(Rules.nameBlocked("Tài Xỉu Club", "com.abc.game", names), "ten co dau");
+        check(Rules.nameBlocked("Game bai", "vip.sunwin.app", names), "khop ten goi");
+        check(!Rules.nameBlocked("Google", "com.google.android.gm", names), "ten qua ngan bi bo qua");
         check(Rules.parseHm("07:30") == 450, "parse");
         check(Rules.parseHm("25:00") == -1, "parse bad");
         check(Rules.inside(8 * 60, "07:00", "21:00"), "inside day");

@@ -136,6 +136,7 @@ class SystemAgent:
                 self.state["error"] = f"Không ghi được danh sách chặn: {e}"
                 logging.exception("Ap chan web that bai")
         killed = games.kill_blocked(cfg["blocked_games"]) if cfg["blocked_games"] else []
+        killed += games.kill_named(cfg.get("blocked_names", []))
         if self.state.get("study_active"):
             killed += games.kill_blocked(OTHER_BROWSERS)
         for name in killed:

@@ -59,4 +59,30 @@ public final class Rules {
         }
         return false;
     }
+
+    /** Bo dau, chu thuong, chi giu chu va so: "Tài Xỉu" -> "taixiu". */
+    public static String norm(String text) {
+        if (text == null) return "";
+        String t = java.text.Normalizer.normalize(text.toLowerCase(java.util.Locale.ROOT).replace("đ", "d"),
+                java.text.Normalizer.Form.NFD);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < t.length(); i++) {
+            char ch = t.charAt(i);
+            if (Character.getType(ch) == Character.NON_SPACING_MARK) continue;
+            if (Character.isLetterOrDigit(ch)) b.append(ch);
+        }
+        return b.toString();
+    }
+
+    /** Ten ung dung hoac ten goi co chua mot ten phu huynh tu nhap (it nhat 3 ky tu) khong. */
+    public static boolean nameBlocked(String label, String pkg, java.util.Collection<String> names) {
+        if (names == null || names.isEmpty()) return false;
+        String a = norm(label);
+        String b = norm(pkg);
+        for (String n : names) {
+            String k = norm(n);
+            if (k.length() >= 3 && (a.contains(k) || b.contains(k))) return true;
+        }
+        return false;
+    }
 }

@@ -239,6 +239,8 @@ def run(data_dir: str, once: bool = False, reason: str = "Đang chạy") -> None
             if cfg["blocked_games"]:
                 for name in games.kill_blocked(cfg["blocked_games"]):
                     logging.info("Da dong game bi chan: %s", name)
+            for name in games.kill_named(cfg.get("blocked_names", [])):
+                logging.info("Da dong ung dung theo ten phu huynh nhap: %s", name)
 
             if time.time() - last_policy >= POLICY_EVERY:
                 last_policy = time.time()

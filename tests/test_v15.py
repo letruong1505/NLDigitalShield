@@ -215,3 +215,28 @@ class ParseDomainsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BlockedNamesTest(unittest.TestCase):
+    def test_name_matches_without_accents_and_spaces(self):
+        from shield import games
+        self.assertTrue(games.name_matches("TaiXiuClub.exe", ["Tài Xỉu"]))
+        self.assertTrue(games.name_matches("SUNWIN.EXE", ["sunwin"]))
+        self.assertTrue(games.name_matches("go88-launcher.exe", ["Go88"]))
+        self.assertFalse(games.name_matches("chrome.exe", ["Tài Xỉu"]))
+        # Qua ngan thi bo qua de tranh chan nham.
+        self.assertFalse(games.name_matches("game.exe", ["ga"]))
+        # Tien trinh he thong khong bao gio bi dong.
+        self.assertFalse(games.name_matches("explorer.exe", ["explorer"]))
+
+    def test_policy_to_config_maps_names_and_categories(self):
+        from shield import config as C, remote as R
+        policy = {"daily_limit_minutes": 60, "game_quota_minutes": 0, "blocked_apps": [], "blocked_sites": ["w88.com"],
+                  "block_youtube": False, "block_shorts": True, "block_gambling": True, "track_apps": True,
+                  "start": "07:00", "end": "21:00", "blocked_names": ["Sunwin"], "block_social": True,
+                  "safe_search": False}
+        new = R.policy_to_config(dict(C.DEFAULT), policy)
+        self.assertEqual(new["blocked_names"], ["Sunwin"])
+        self.assertTrue(new["block_social"])
+        self.assertFalse(new["safe_search"])
+        self.assertTrue(new["block_adult"])  # relay khong gui thi giu nguyen

@@ -106,6 +106,8 @@ public final class Store {
 
     public void setBlockedApps(Set<String> s) { p.edit().putStringSet("blocked_apps", new HashSet<String>(s)).apply(); }
 
+    public Set<String> blockedNames() { return new HashSet<String>(p.getStringSet("blocked_names", new HashSet<String>())); }
+
     public Set<String> blockedSites() { return new HashSet<String>(p.getStringSet("blocked_sites", new HashSet<String>())); }
 
     /** Ap chinh sach tu app phu huynh (qua relay). Chi ap khi phien ban moi hon. */
@@ -124,6 +126,12 @@ public final class Store {
         JSONArray arr = policy.optJSONArray("blocked_sites");
         if (arr != null) for (int i = 0; i < arr.length(); i++) sites.add(arr.optString(i).toLowerCase(Locale.ROOT));
         e.putStringSet("blocked_sites", sites);
+        String[] cats = {"block_adult", "block_social", "block_video", "block_game_web", "safe_search", "block_shorts"};
+        for (String k : cats) if (policy.has(k)) e.putBoolean(k, policy.optBoolean(k));
+        Set<String> names = new HashSet<String>();
+        JSONArray na = policy.optJSONArray("blocked_names");
+        if (na != null) for (int i = 0; i < na.length(); i++) names.add(na.optString(i));
+        e.putStringSet("blocked_names", names);
         e.apply();
         return true;
     }

@@ -211,5 +211,9 @@ def policy_to_config(cfg: dict, policy: dict) -> dict:
     new["block_shorts"] = policy["block_shorts"]
     new["block_gambling"] = policy["block_gambling"]
     new["track_apps"] = policy["track_apps"]
+    new["blocked_names"] = list(policy.get("blocked_names", []))
+    for key in ("block_adult", "block_social", "block_video", "block_game_web", "safe_search"):
+        if key in policy:  # relay cu chua gui cac nhom nay: giu nguyen cai dat tren may
+            new[key] = bool(policy[key])
     new["schedule"] = {str(i): {"start": policy["start"], "end": policy["end"]} for i in range(7)}
     return new

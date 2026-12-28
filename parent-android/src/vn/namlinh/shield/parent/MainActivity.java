@@ -744,6 +744,348 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ---- Mua ban quyen cho may cua con ----
+    private static final String TERMS_TEXT = "Tôi đồng ý Điều khoản sử dụng và Chính sách hoàn tiền của "
+            + "Công ty TNHH Giải pháp & Ứng dụng Công nghệ Nam Linh";
+
+    private static String money(long v) {
+        return String.format(Locale.ROOT, "%,d", v).replace(',', '.') + " đ";
+    }
+
+    private static String dateOf(long ms) {
+        return new SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(new Date(ms));
+    }
+
+    private static String productLabel(String id) {
+        return "pc".equals(id) ? "Máy tính" : "Điện thoại";
+    }
+
+    private void renderShop() {
+        pageBox.addView(sectionLabel("Mua bản quyền"));
+        final LinearLayout sc = card(0);
+        sc.addView(muted("Đang tải bảng giá..."));
+        pageBox.addView(sc);
+        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+        final String token = prefs().getString(KEY_TOKEN, "");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject cat = null;
+                JSONObject ord = null;
+                try {
+                    cat = new JSONObject(RelayClient.get(relay, "", "/api/shop/catalog"));
+                    if (!token.isEmpty()) ord = new JSONObject(RelayClient.get(relay, token, "/api/parent/orders"));
+                } catch (Exception ignored) {
+                }
+                final JSONObject c = cat;
+                final JSONObject o = ord;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (sc.getParent() != null) drawShop(sc, c, o);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void drawShop(final LinearLayout sc, JSONObject cat, JSONObject ord) {
+        sc.removeAllViews();
+        if (cat == null) {
+            sc.addView(muted("Chưa tải được bảng giá. Có thể máy chủ chưa cập nhật."));
+            return;
+        }
+        final boolean open = cat.optBoolean("open");
+        sc.addView(muted("Mỗi máy của con cần một bản quyền riêng: máy tính Windows hoặc điện thoại Android. "
+                + "Thanh toán bằng chuyển khoản, bản quyền tự kích hoạt sau khi nhận tiền."));
+        JSONArray products = cat.optJSONArray("products");
+        for (int i = 0; products != null && i < products.length(); i++) {
+            final JSONObject pr = products.optJSONObject(i);
+            if (pr == null) continue;
+            LinearLayout row = hbox();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(12), 0, 0);
+            LinearLayout left = vbox();
+            left.setLayoutParams(weighted(1f));
+            left.addView(title(pr.optString("name")));
+            boolean priced = !pr.isNull("price");
+            left.addView(text(priced ? money(pr.optLong("price")) + " / " + pr.optInt("months", 12) + " tháng"
+                    : "Giá sẽ cập nhật", 14, priced ? Theme.PRIMARY : Theme.muted(this), true));
+            row.addView(left);
+            if (priced && open) {
+                TextView buy = actionButton("Mua", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
+                    @Override
+                    public void run() { askOrder(pr); }
+                }));
+                buy.setPadding(dp(22), 0, dp(22), 0);
+                row.addView(buy);
+            }
+            sc.addView(row);
+        }
+        if (!open) sc.addView(muted("Chưa mở bán. Giá và cách thanh toán sẽ có trong bản cập nhật tới."));
+
+        JSONObject credits = ord == null ? null : ord.optJSONObject("credits");
+        for (final String pid : new String[] {"pc", "phone"}) {
+            final int n = credits == null ? 0 : credits.optInt(pid);
+            if (n <= 0) continue;
+            sc.addView(muted("Còn " + n + " bản quyền " + productLabel(pid).toLowerCase(Locale.ROOT) + " chưa gán cho máy."));
+            sc.addView(actionButton("Gán cho máy", Theme.PRIMARY, Theme.PRIMARY, true, on(new Action() {
+                @Override
+                public void run() { askAssign(pid); }
+            })), matchWrapView(8));
+        }
+
+        JSONArray devices = lastJson == null ? null : devicesOf(lastJson);
+        for (int i = 0; devices != null && i < devices.length(); i++) {
+            JSONObject d = devices.optJSONObject(i);
+            if (d == null) continue;
+            long until = d.optLong("license_until", 0);
+            String line = d.optString("name", "Máy con") + ": "
+                    + (until > System.currentTimeMillis() ? "có bản quyền đến " + dateOf(until) : "chưa có bản quyền");
+            TextView t = text(line, 13, until > System.currentTimeMillis() ? Theme.OK : Theme.muted(this), false);
+            t.setPadding(0, dp(i == 0 ? 14 : 4), 0, 0);
+            sc.addView(t);
+        }
+
+        JSONArray orders = ord == null ? null : ord.optJSONArray("orders");
+        for (int i = 0; orders != null && i < orders.length() && i < 5; i++) {
+            JSONObject o = orders.optJSONObject(i);
+            if (o == null) continue;
+            String st = o.optString("status");
+            String label = "paid".equals(st) ? "đã thanh toán" : "underpaid".equals(st) ? "chuyển thiếu tiền, liên hệ Nam Linh"
+                    : "chờ chuyển khoản";
+            TextView t = text(o.optString("code") + " · " + productLabel(o.optString("product")) + " · "
+                    + money(o.optLong("amount")) + " · " + label, 13, Theme.muted(this), false);
+            t.setPadding(0, dp(i == 0 ? 14 : 4), 0, 0);
+            sc.addView(t);
+        }
+    }
+
+    private List<JSONObject> devicesFor(String platform) {
+        List<JSONObject> out = new ArrayList<>();
+        JSONArray devices = lastJson == null ? null : devicesOf(lastJson);
+        for (int i = 0; devices != null && i < devices.length(); i++) {
+            JSONObject d = devices.optJSONObject(i);
+            if (d != null && platform.equals(d.optString("platform", "windows"))) out.add(d);
+        }
+        return out;
+    }
+
+    private void askOrder(final JSONObject product) {
+        final String pid = product.optString("id");
+        final List<JSONObject> devs = devicesFor(product.optString("platform"));
+        LinearLayout box = vbox();
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        box.addView(muted(product.optString("name") + ": " + money(product.optLong("price")) + " / "
+                + product.optInt("months", 12) + " tháng."));
+        final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        for (int i = 0; i < devs.size(); i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(1000 + i);
+            rb.setText("Cho " + devs.get(i).optString("name", "máy con"));
+            rg.addView(rb);
+        }
+        android.widget.RadioButton later = new android.widget.RadioButton(this);
+        later.setId(999);
+        later.setText(devs.isEmpty() ? "Gán cho máy sau (chưa ghép máy loại này)" : "Gán cho máy sau");
+        rg.addView(later);
+        rg.check(devs.isEmpty() ? 999 : 1000);
+        box.addView(rg);
+        final EditText name = field(box, "Họ tên người mua", "Họ tên", prefs().getString("buyer_name", ""), false);
+        final EditText phone = field(box, "Số điện thoại", "Số điện thoại", prefs().getString("buyer_phone", ""), false);
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        final android.widget.CheckBox agree = new android.widget.CheckBox(this);
+        agree.setText(TERMS_TEXT);
+        box.addView(agree);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle("Mua bản quyền")
+                .setView(sv)
+                .setPositiveButton("Tạo mã thanh toán", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        if (!agree.isChecked()) {
+                            Toast.makeText(MainActivity.this, "Cần đồng ý điều khoản trước khi mua", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        int sel = rg.getCheckedRadioButtonId();
+                        String deviceId = sel >= 1000 ? devs.get(sel - 1000).optString("id") : "";
+                        String n = name.getText().toString().trim();
+                        String ph = phone.getText().toString().trim();
+                        prefs().edit().putString("buyer_name", n).putString("buyer_phone", ph).apply();
+                        createOrder(pid, deviceId, n, ph);
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    private void createOrder(final String pid, final String deviceId, final String buyerName, final String buyerPhone) {
+        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+        final String token = prefs().getString(KEY_TOKEN, "");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject out = null;
+                String err = null;
+                android.graphics.Bitmap qr = null;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("product", pid);
+                    if (!deviceId.isEmpty()) body.put("device_id", deviceId);
+                    body.put("buyer_name", buyerName);
+                    body.put("buyer_phone", buyerPhone);
+                    body.put("agree", true);
+                    out = new JSONObject(RelayClient.post(relay, token, "/api/parent/order", body.toString()));
+                    String url = out.optString("qr_url");
+                    if (url.startsWith("https://qr.sepay.vn/")) {
+                        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                        c.setConnectTimeout(10000);
+                        c.setReadTimeout(15000);
+                        java.io.InputStream in = c.getInputStream();
+                        try {
+                            qr = android.graphics.BitmapFactory.decodeStream(in);
+                        } finally {
+                            in.close();
+                        }
+                    }
+                } catch (Exception e) {
+                    err = e.getMessage();
+                }
+                final JSONObject o = out;
+                final String er = err;
+                final android.graphics.Bitmap q = qr;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (o == null) {
+                            Toast.makeText(MainActivity.this, "Chưa tạo được đơn: " + er, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        showPayment(o, q);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void showPayment(JSONObject o, android.graphics.Bitmap qr) {
+        final JSONObject order = o.optJSONObject("order");
+        final String code = order == null ? "" : order.optString("code");
+        LinearLayout box = vbox();
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        if (qr != null) {
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageBitmap(qr);
+            iv.setAdjustViewBounds(true);
+            box.addView(iv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)));
+        }
+        box.addView(muted("Ngân hàng: " + o.optString("bank_name")));
+        box.addView(muted("Số tài khoản: " + o.optString("bank_acc")));
+        if (!o.optString("account_name").isEmpty()) box.addView(muted("Chủ tài khoản: " + o.optString("account_name")));
+        box.addView(title("Số tiền: " + money(order == null ? 0 : order.optLong("amount"))));
+        box.addView(title("Nội dung: " + code));
+        final TextView status = text("Đang chờ chuyển khoản...", 14, Theme.AMBER, true);
+        status.setPadding(0, dp(10), 0, 0);
+        box.addView(status);
+        box.addView(muted("Quét mã bằng app ngân hàng, giữ đúng nội dung chuyển khoản. Bản quyền tự kích hoạt sau khi nhận tiền."));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Thanh toán đơn " + code)
+                .setView(sv)
+                .setPositiveButton("Đóng", null)
+                .show();
+        final Handler h = new Handler();
+        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+        final String token = prefs().getString(KEY_TOKEN, "");
+        h.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!dlg.isShowing()) return;
+                final Runnable self = this;
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String st = "";
+                        try {
+                            JSONArray arr = new JSONObject(RelayClient.get(relay, token, "/api/parent/orders")).optJSONArray("orders");
+                            for (int i = 0; arr != null && i < arr.length(); i++) {
+                                JSONObject x = arr.optJSONObject(i);
+                                if (x != null && code.equals(x.optString("code"))) st = x.optString("status");
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        final String s = st;
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if ("paid".equals(s)) {
+                                    status.setText("Đã nhận tiền. Bản quyền đã kích hoạt.");
+                                    status.setTextColor(Theme.OK);
+                                    lastLoad = 0;
+                                    loadDevices(true);
+                                } else if ("underpaid".equals(s)) {
+                                    status.setText("Số tiền chuyển chưa đủ. Anh/chị liên hệ Nam Linh để được hỗ trợ.");
+                                    status.setTextColor(Theme.DANGER);
+                                } else if (dlg.isShowing()) {
+                                    h.postDelayed(self, 5000);
+                                }
+                            }
+                        });
+                    }
+                }).start();
+            }
+        }, 5000);
+    }
+
+    private void askAssign(final String pid) {
+        final List<JSONObject> devs = devicesFor("pc".equals(pid) ? "windows" : "android");
+        if (devs.isEmpty()) {
+            Toast.makeText(this, "Chưa ghép " + productLabel(pid).toLowerCase(Locale.ROOT) + " nào của con", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[devs.size()];
+        for (int i = 0; i < names.length; i++) names[i] = devs.get(i).optString("name", "Máy con");
+        new AlertDialog.Builder(this)
+                .setTitle("Gán bản quyền cho máy")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, final int which) {
+                        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+                        final String token = prefs().getString(KEY_TOKEN, "");
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                String msg;
+                                try {
+                                    JSONObject body = new JSONObject();
+                                    body.put("product", pid);
+                                    body.put("device_id", devs.get(which).optString("id"));
+                                    JSONObject out = new JSONObject(RelayClient.post(relay, token, "/api/parent/assign-license", body.toString()));
+                                    msg = "Đã gán. Bản quyền đến " + dateOf(out.optLong("license_until"));
+                                } catch (Exception e) {
+                                    msg = "Chưa gán được: " + e.getMessage();
+                                }
+                                final String m = msg;
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
+                                        lastLoad = 0;
+                                        loadDevices(true);
+                                        if (tab == TAB_SETTINGS) renderSettings();
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
     // ---- Gia dinh: moi nguoi than ----
     private void createInvite() {
         final String token = prefs().getString(KEY_TOKEN, "");
@@ -1342,7 +1684,8 @@ public class MainActivity extends Activity {
 
     // ---- Chinh sach theo ho so: dien thoai la noi cai dat ----
 
-    private static final int MAX_POLICY_SITES = 100;
+    private static final int MAX_POLICY_SITES = 300;
+    private static final int MAX_POLICY_NAMES = 100;
     private static final String HHMM = "^([01]\\d|2[0-3]):[0-5]\\d$";
     private static final String DOMAIN = "^([a-z0-9-]+\\.)+[a-z]{2,63}$";
 
@@ -1405,6 +1748,11 @@ public class MainActivity extends Activity {
             p.optBoolean("block_shorts", true),
             p.optBoolean("block_gambling", true),
             p.optBoolean("track_apps", true),
+            p.optBoolean("block_adult", true),
+            p.optBoolean("block_social", false),
+            p.optBoolean("block_video", false),
+            p.optBoolean("block_game_web", false),
+            p.optBoolean("safe_search", true),
         };
         switchRow(box, "YouTube", flags[0], new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[0] = on; }
@@ -1412,9 +1760,17 @@ public class MainActivity extends Activity {
         switchRow(box, "YouTube Shorts", flags[1], new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[1] = on; }
         });
-        switchRow(box, "Trang cá độ", flags[2], new CompoundButton.OnCheckedChangeListener() {
+        switchRow(box, "Trang cá độ, cờ bạc", flags[2], new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[2] = on; }
         });
+        String[] catNames = {"Trang người lớn", "Mạng xã hội", "Trang video và phim", "Game trên web",
+                "Bắt buộc tìm kiếm an toàn"};
+        for (int i = 0; i < catNames.length; i++) {
+            final int k = 4 + i;
+            switchRow(box, catNames[i], flags[k], new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[k] = on; }
+            });
+        }
         switchRow(box, "Ghi thời gian dùng ứng dụng", flags[3], new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[3] = on; }
         });
@@ -1433,7 +1789,25 @@ public class MainActivity extends Activity {
                 askSite(siteBox, sites);
             }
         })), matchWrapView(8));
-        box.addView(muted("Gõ tên như \"Facebook\" để chặn facebook.com. Chỉ chặn trên Chrome và Edge."));
+        box.addView(muted("Gõ tên như \"Facebook\" hoặc địa chỉ như w88.com. Chặn trên mọi trình duyệt của máy tính "
+                + "và điện thoại của con."));
+
+        // Game, ung dung tu nhap theo ten (vd. game danh bai doi thuong)
+        box.addView(sectionLabel("Game, ứng dụng chặn theo tên"));
+        final List<String> names = new ArrayList<>();
+        JSONArray savedNames = p.optJSONArray("blocked_names");
+        if (savedNames != null) for (int i = 0; i < savedNames.length(); i++) names.add(savedNames.optString(i));
+        final LinearLayout nameBox = vbox();
+        box.addView(nameBox);
+        drawNames(nameBox, names);
+        box.addView(actionButton("+ Thêm game hoặc ứng dụng", Theme.PRIMARY, 0xFFFFFFFF, true, on(new Action() {
+            @Override
+            public void run() {
+                askName(nameBox, names);
+            }
+        })), matchWrapView(8));
+        box.addView(muted("Gõ tên game hoặc ứng dụng, ví dụ game đánh bài, tài xỉu. Máy con đóng mọi ứng dụng có tên "
+                + "chứa chữ này (không phân biệt dấu, ít nhất 3 chữ)."));
 
         // Ung dung tren may con
         box.addView(sectionLabel("Ứng dụng trên máy con"));
@@ -1490,6 +1864,12 @@ public class MainActivity extends Activity {
                             pol.put("block_shorts", flags[1]);
                             pol.put("block_gambling", flags[2]);
                             pol.put("track_apps", flags[3]);
+                            pol.put("block_adult", flags[4]);
+                            pol.put("block_social", flags[5]);
+                            pol.put("block_video", flags[6]);
+                            pol.put("block_game_web", flags[7]);
+                            pol.put("safe_search", flags[8]);
+                            pol.put("blocked_names", new JSONArray(names));
                             pol.put("blocked_sites", new JSONArray(sites));
                             pol.put("blocked_apps", new JSONArray(new ArrayList<>(blockedApps)));
                             savePolicy(deviceId, pol);
@@ -1527,6 +1907,62 @@ public class MainActivity extends Activity {
             row.addView(x);
             box.addView(row);
         }
+    }
+
+    private void drawNames(final LinearLayout box, final List<String> names) {
+        box.removeAllViews();
+        if (names.isEmpty()) {
+            box.addView(muted("Chưa thêm tên nào."));
+            return;
+        }
+        for (final String n : new ArrayList<>(names)) {
+            LinearLayout row = hbox();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(4));
+            TextView t = text(n, 15, Theme.text(this), false);
+            t.setLayoutParams(weighted(1f));
+            row.addView(t);
+            TextView x = text("Bỏ chặn", 13, Theme.DANGER, true);
+            x.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    names.remove(n);
+                    drawNames(box, names);
+                }
+            });
+            row.addView(x);
+            box.addView(row);
+        }
+    }
+
+    private void askName(final LinearLayout nameBox, final List<String> names) {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Ví dụ: Tài xỉu");
+        input.setPadding(dp(16), dp(12), dp(16), dp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("Chặn game hoặc ứng dụng theo tên")
+                .setView(input)
+                .setPositiveButton("Thêm", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        String n = input.getText().toString().trim().replaceAll("\\s+", " ");
+                        String letters = n.replaceAll("[^\\p{L}\\p{N}]", "");
+                        if (letters.length() < 3 || n.length() > 60 || n.matches(".*[<>\"\\\\].*")) {
+                            Toast.makeText(MainActivity.this, "Tên cần từ 3 chữ trở lên", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        for (String x : names) if (x.equalsIgnoreCase(n)) return;
+                        if (names.size() >= MAX_POLICY_NAMES) {
+                            Toast.makeText(MainActivity.this, "Tối đa " + MAX_POLICY_NAMES + " tên", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        names.add(n);
+                        drawNames(nameBox, names);
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
     }
 
     private void askSite(final LinearLayout siteBox, final List<String> sites) {
@@ -1687,6 +2123,8 @@ public class MainActivity extends Activity {
             }
         })), matchWrapView(12));
         pageBox.addView(pc);
+
+        renderShop();
 
         pageBox.addView(sectionLabel("Gia đình"));
         LinearLayout fc = card(0);
