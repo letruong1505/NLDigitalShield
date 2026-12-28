@@ -106,6 +106,38 @@ public final class Store {
 
     public void setBlockedApps(Set<String> s) { p.edit().putStringSet("blocked_apps", new HashSet<String>(s)).apply(); }
 
+    // ---- Ung dung moi cai cho duyet ----
+    private Set<String> set(String key) { return new HashSet<String>(p.getStringSet(key, new HashSet<String>())); }
+
+    private void put(String key, Set<String> v) { p.edit().putStringSet(key, new HashSet<String>(v)).apply(); }
+
+    public Set<String> knownApps() { return set("known_apps"); }
+
+    public void knownApps(Set<String> v) { put("known_apps", v); }
+
+    public Set<String> pendingApps() { return set("pending_apps"); }
+
+    public Set<String> deniedApps() { return set("denied_apps"); }
+
+    public Set<String> approvedApps() { return set("approved_apps"); }
+
+    public Set<String> unsentApps() { return set("unsent_apps"); }
+
+    public synchronized void addPendingApp(String pkg) { Set<String> s = pendingApps(); s.add(pkg); put("pending_apps", s); }
+
+    public synchronized void addUnsentApp(String pkg) { Set<String> s = unsentApps(); s.add(pkg); put("unsent_apps", s); }
+
+    public synchronized void removeUnsentApp(String pkg) { Set<String> s = unsentApps(); s.remove(pkg); put("unsent_apps", s); }
+
+    /** Phu huynh cho phep (true) hoac chan (false) mot ung dung moi. */
+    public synchronized void decideApp(String pkg, boolean allow) {
+        Set<String> pend = pendingApps(); pend.remove(pkg); put("pending_apps", pend);
+        Set<String> ok = approvedApps(); Set<String> no = deniedApps();
+        if (allow) { ok.add(pkg); no.remove(pkg); } else { no.add(pkg); ok.remove(pkg); }
+        put("approved_apps", ok);
+        put("denied_apps", no);
+    }
+
     public Set<String> blockedNames() { return new HashSet<String>(p.getStringSet("blocked_names", new HashSet<String>())); }
 
     public Set<String> blockedSites() { return new HashSet<String>(p.getStringSet("blocked_sites", new HashSet<String>())); }
@@ -126,7 +158,8 @@ public final class Store {
         JSONArray arr = policy.optJSONArray("blocked_sites");
         if (arr != null) for (int i = 0; i < arr.length(); i++) sites.add(arr.optString(i).toLowerCase(Locale.ROOT));
         e.putStringSet("blocked_sites", sites);
-        String[] cats = {"block_adult", "block_social", "block_video", "block_game_web", "safe_search", "block_shorts"};
+        String[] cats = {"block_adult", "block_social", "block_video", "block_game_web", "safe_search", "block_shorts",
+                "approve_new_apps", "block_play_store"};
         for (String k : cats) if (policy.has(k)) e.putBoolean(k, policy.optBoolean(k));
         Set<String> names = new HashSet<String>();
         JSONArray na = policy.optJSONArray("blocked_names");

@@ -262,6 +262,14 @@ public class MainActivity extends Activity {
         button("Chọn ứng dụng bị chặn (" + st.blockedApps().size() + ")", new View.OnClickListener() {
             @Override public void onClick(View v) { chooseApps(); }
         });
+        checkbox("Ứng dụng mới cài (từ CH Play) phải chờ phụ huynh duyệt", "approve_new_apps", true);
+        checkbox("Chặn cửa hàng CH Play", "block_play_store", false);
+        for (final String pkg : st.pendingApps()) {
+            text("Chờ duyệt: " + NewApps.label(this, pkg), MUTED);
+            button("Cho phép " + NewApps.label(this, pkg), new View.OnClickListener() {
+                @Override public void onClick(View v) { st.decideApp(pkg, true); render(); }
+            });
+        }
 
         section("5. Khác");
         button("Tạm tắt bảo vệ 15 phút", new View.OnClickListener() {

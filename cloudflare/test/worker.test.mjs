@@ -597,3 +597,24 @@ test("mua chua gan may thanh ban quyen cho, gan sau duoc; gia dinh khac khong xe
   const ol = await call(env, "GET", "/api/parent/orders", { token: other.data.token });
   assert.equal(ol.data.orders.length, 0);
 });
+
+// ---- Duyet ung dung moi cai tren dien thoai cua con ----
+test("ung dung moi cai: may con xin duyet, phu huynh cho phep thanh lenh allow_app", async () => {
+  const env = await setup();
+  const r = await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { type: "app", pkg: "com.vng.game", label: "Game <b>X</b>" } });
+  assert.equal(r.status, 200);
+  await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { type: "app", pkg: "com.vng.game", label: "Game X" } });
+  assert.equal((await call(env, "POST", "/api/device/request", { device: DEV, secret: SECRET, body: { type: "app", pkg: "khong hop le" } })).status, 400);
+  const list = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  const reqs = list.data.devices[0].requests;
+  assert.equal(reqs.length, 1);
+  assert.equal(reqs[0].label, "Game bX/b");
+  const c = await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "allow_app", pkg: "com.vng.game", request_id: reqs[0].id } });
+  assert.equal(c.status, 200);
+  assert.equal(c.data.command.pkg, "com.vng.game");
+  const after = await call(env, "GET", "/api/parent/devices", { token: PARENT });
+  assert.equal(after.data.devices[0].requests.length, 0);
+  assert.equal((await call(env, "POST", "/api/parent/command", { token: PARENT, body: { device_id: DEV, type: "deny_app" } })).status, 400);
+  const sync = await call(env, "POST", "/api/device/sync", { device: DEV, secret: SECRET, body: {} });
+  assert.equal(sync.data.policy === null || sync.data.policy === undefined || sync.data.policy.approve_new_apps !== false, true);
+});

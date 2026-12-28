@@ -95,6 +95,23 @@ public final class Notifier {
         }
     }
 
+    /** Dien thoai cua con vua cai ung dung moi: dang khoa, cho phu huynh duyet. */
+    public static void newApp(Context ctx, int id, String device, String app) {
+        try {
+            Notification n = builder(ctx, CH_REQUEST)
+                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle(device + " vừa cài " + app)
+                    .setContentText("Ứng dụng đang bị khóa. Mở app để cho phép hoặc chặn.")
+                    .setContentIntent(openApp(ctx))
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .build();
+            ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).notify(id, n);
+        } catch (Exception e) {
+            // Bo qua loi thong bao, khong lam dung dich vu.
+        }
+    }
+
     /** Thong bao yeu cau xin them gio (uu tien cao, hien ngay). */
     public static void request(Context ctx, int id, String device, int minutes) {
         try {

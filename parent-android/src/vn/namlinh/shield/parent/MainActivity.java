@@ -1400,13 +1400,84 @@ public class MainActivity extends Activity {
             pageBox.addView(emptyCard("Chưa có máy con nào. Máy con cần đăng ký với relay này.", 0));
             return;
         }
+        boolean hasReq = addRequestsCard();
         for (int i = 0; i < devices.length(); i++) {
             try {
-                addOverviewDevice(devices.getJSONObject(i), i == 0 ? 0 : 14);
+                addOverviewDevice(devices.getJSONObject(i), i == 0 && !hasReq ? 0 : 14);
             } catch (Exception e) {
                 pageBox.addView(emptyCard("Không đọc được dữ liệu của một máy con.", 14));
             }
         }
+    }
+
+    /** Cac yeu cau dang cho: xin them gio, ung dung moi cai. Tra ve true neu co. */
+    private boolean addRequestsCard() {
+        List<RelayClient.Pending> reqs;
+        try {
+            reqs = RelayClient.pendingRequests(lastJson);
+        } catch (Exception e) {
+            return false;
+        }
+        if (reqs.isEmpty()) return false;
+        LinearLayout c = card(0);
+        c.addView(title("Đang chờ anh/chị duyệt"));
+        for (final RelayClient.Pending r : reqs) {
+            TextView t = text(r.isApp() ? r.device + " vừa cài " + r.label + " (đang khóa)"
+                    : r.device + " xin thêm " + r.minutes + " phút", 14, Theme.text(this), false);
+            t.setPadding(0, dp(12), 0, dp(6));
+            c.addView(t);
+            TextView yes = actionButton(r.isApp() ? "Cho phép" : "Cộng " + r.minutes + " phút", Theme.PRIMARY, 0xFFFFFFFF,
+                    false, on(new Action() {
+                        @Override
+                        public void run() { answerRequest(r, true); }
+                    }));
+            TextView no = actionButton(r.isApp() ? "Chặn" : "Từ chối", Theme.DANGER, Theme.DANGER, true, on(new Action() {
+                @Override
+                public void run() { answerRequest(r, false); }
+            }));
+            c.addView(pair(yes, no, 0));
+        }
+        pageBox.addView(c);
+        return true;
+    }
+
+    private void answerRequest(final RelayClient.Pending r, final boolean yes) {
+        final String relay = prefs().getString(KEY_RELAY, DEFAULT_RELAY);
+        final String token = prefs().getString(KEY_TOKEN, "");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String msg;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("device_id", r.deviceId);
+                    body.put("request_id", r.id);
+                    if (r.isApp()) {
+                        body.put("type", yes ? "allow_app" : "deny_app");
+                        body.put("pkg", r.pkg);
+                    } else if (yes) {
+                        body.put("type", "grant_minutes");
+                        body.put("minutes", r.minutes);
+                    } else {
+                        body.put("type", "deny_request");
+                    }
+                    RelayClient.post(relay, token, "/api/parent/command", body.toString());
+                    msg = r.isApp() ? (yes ? "Đã cho phép " + r.label : "Đã chặn " + r.label)
+                            : (yes ? "Đã cộng " + r.minutes + " phút" : "Đã từ chối");
+                } catch (Exception e) {
+                    msg = "Gửi thất bại: " + e.getMessage();
+                }
+                final String m = msg;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, m, Toast.LENGTH_SHORT).show();
+                        lastLoad = 0;
+                        loadDevices(true);
+                    }
+                });
+            }
+        }).start();
     }
 
     private void addOverviewDevice(final JSONObject d, int top) throws Exception {
@@ -1753,6 +1824,8 @@ public class MainActivity extends Activity {
             p.optBoolean("block_video", false),
             p.optBoolean("block_game_web", false),
             p.optBoolean("safe_search", true),
+            p.optBoolean("approve_new_apps", true),
+            p.optBoolean("block_play_store", false),
         };
         switchRow(box, "YouTube", flags[0], new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[0] = on; }
@@ -1764,7 +1837,7 @@ public class MainActivity extends Activity {
             @Override public void onCheckedChanged(CompoundButton b, boolean on) { flags[2] = on; }
         });
         String[] catNames = {"Trang người lớn", "Mạng xã hội", "Trang video và phim", "Game trên web",
-                "Bắt buộc tìm kiếm an toàn"};
+                "Bắt buộc tìm kiếm an toàn", "Điện thoại: ứng dụng mới cài phải chờ duyệt", "Điện thoại: chặn CH Play"};
         for (int i = 0; i < catNames.length; i++) {
             final int k = 4 + i;
             switchRow(box, catNames[i], flags[k], new CompoundButton.OnCheckedChangeListener() {
@@ -1869,6 +1942,8 @@ public class MainActivity extends Activity {
                             pol.put("block_video", flags[6]);
                             pol.put("block_game_web", flags[7]);
                             pol.put("safe_search", flags[8]);
+                            pol.put("approve_new_apps", flags[9]);
+                            pol.put("block_play_store", flags[10]);
                             pol.put("blocked_names", new JSONArray(names));
                             pol.put("blocked_sites", new JSONArray(sites));
                             pol.put("blocked_apps", new JSONArray(new ArrayList<>(blockedApps)));
@@ -2063,7 +2138,7 @@ public class MainActivity extends Activity {
         LinearLayout tx = vbox();
         tx.setLayoutParams(weighted(1f));
         tx.addView(title("Báo khi con xin thêm giờ"));
-        tx.addView(muted("Và khi máy con cài game mới"));
+        tx.addView(muted("Và khi máy con cài game, ứng dụng mới"));
         row.addView(tx);
         final Switch sw = new Switch(this);
         sw.setChecked(isWatching());

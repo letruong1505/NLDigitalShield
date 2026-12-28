@@ -83,6 +83,14 @@ function renderDevice(d){
     el("div", { class: "bar" }, [el("div", { style: "width:" + pct + "%" })])
   ]);
   (d.requests || []).forEach(function (r) {
+    if (r.type === "app") {
+      card.appendChild(el("div", { class: "row" }, [
+        el("span", null, ["Vua cai " + r.label + " (dang khoa)"]),
+        el("button", { onclick: function () { send(d.id, { type: "allow_app", pkg: r.pkg, request_id: r.id }, "Da cho phep."); } }, ["Cho phep"]),
+        el("button", { class: "ghost", onclick: function () { send(d.id, { type: "deny_app", pkg: r.pkg, request_id: r.id }, "Da chan."); } }, ["Chan"])
+      ]));
+      return;
+    }
     card.appendChild(el("div", { class: "row" }, [
       el("span", null, ["Xin them " + r.minutes + " phut (" + fmtTime(r.created) + ")"]),
       el("button", { onclick: function () { send(d.id, { type: "grant_minutes", minutes: r.minutes, request_id: r.id }, "Da duyet " + r.minutes + " phut."); } }, ["Duyet"]),
@@ -104,7 +112,10 @@ setInterval(function () { if (token) refresh(); }, 30000);
 
 const DEVICE_ID_RE = /^dev-[a-f0-9]{12}$/;
 const MAX_MINUTES = 240;
-const PARENT_COMMANDS = new Set(["grant_minutes", "lock_now", "deny_request", "emergency_lock", "emergency_unlock", "scan_games"]);
+const PARENT_COMMANDS = new Set(["grant_minutes", "lock_now", "deny_request", "emergency_lock", "emergency_unlock", "scan_games",
+  "allow_app", "deny_app"]);
+// Ten goi ung dung Android (vd. com.vng.game), dung cho duyet ung dung moi cai.
+const PKG_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 
 // Khoa TOTP do relay tao va chi giao cho app phu huynh. May con khong bao gio nhan khoa nay.
 const B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -420,6 +431,8 @@ function cleanPolicy(p) {
     block_video: bool(p.block_video, false),
     block_game_web: bool(p.block_game_web, false),
     safe_search: bool(p.safe_search, true),
+    approve_new_apps: bool(p.approve_new_apps, true),
+    block_play_store: bool(p.block_play_store, false),
     daily_limit_minutes: int(p.daily_limit_minutes, 0, 1440, 120),
     start: time(p.start, "07:00"),
     end: time(p.end, "21:00"),
@@ -710,11 +723,23 @@ export default {
         const auth = await authDevice(req, env);
         if (!auth) return json({ error: "unauthorized" }, 401);
         const b = await readJson(req);
+        const { dev } = auth;
+        // Dien thoai cua con vua cai ung dung moi: xin phu huynh duyet.
+        if (b && b.type === "app") {
+          const pkg = String(b.pkg || "");
+          if (pkg.length > 200 || !PKG_RE.test(pkg)) return json({ error: "ten goi khong hop le" }, 400);
+          const label = String(b.label || pkg).replace(/[<>]/g, "").slice(0, 80);
+          if (!dev.requests.some((r) => r.type === "app" && r.pkg === pkg)) {
+            dev.requests.push({ id: crypto.randomUUID(), type: "app", pkg, label, created: Date.now() });
+            dev.requests = dev.requests.slice(-20);
+            await putDevice(env, auth.id, dev);
+          }
+          return json({ ok: true, pending: dev.requests.length });
+        }
         const minutes = Number(b && b.minutes);
         if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) {
           return json({ error: "minutes phai la so nguyen 1-240" }, 400);
         }
-        const { dev } = auth;
         dev.requests.push({ id: crypto.randomUUID(), minutes, created: Date.now() });
         dev.requests = dev.requests.slice(-20);
         await putDevice(env, auth.id, dev);
@@ -857,6 +882,11 @@ export default {
             return json({ error: "minutes phai la so nguyen 1-240" }, 400);
           }
           cmd.minutes = minutes;
+        }
+        if (b.type === "allow_app" || b.type === "deny_app") {
+          const pkg = String(b.pkg || "");
+          if (pkg.length > 200 || !PKG_RE.test(pkg)) return json({ error: "ten goi khong hop le" }, 400);
+          cmd.pkg = pkg;
         }
         dev.commands.push(cmd);
         dev.commands = dev.commands.slice(-50);

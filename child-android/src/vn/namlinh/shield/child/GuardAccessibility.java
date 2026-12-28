@@ -89,10 +89,13 @@ public class GuardAccessibility extends AccessibilityService {
     private void decide(String pkg) {
         if (st == null || st.paused()) { hideOverlay(); return; }
         if (SETTINGS.contains(pkg)) guardSettings(pkg);
-        if ((st.blockedApps().contains(pkg) || Rules.nameBlocked(labelOf(pkg), pkg, st.blockedNames()))
-                && !ALWAYS_ALLOWED.contains(pkg) && !SETTINGS.contains(pkg) && !pkg.equals(getPackageName())) {
+        String why = NewApps.blockReason(st, pkg);
+        if (why == null && (st.blockedApps().contains(pkg) || Rules.nameBlocked(labelOf(pkg), pkg, st.blockedNames()))) {
+            why = "Ứng dụng này đã bị phụ huynh chặn";
+        }
+        if (why != null && !ALWAYS_ALLOWED.contains(pkg) && !SETTINGS.contains(pkg) && !pkg.equals(getPackageName())) {
             performGlobalAction(GLOBAL_ACTION_HOME);
-            Toast.makeText(this, "Ứng dụng này đã bị phụ huynh chặn", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, why, Toast.LENGTH_SHORT).show();
         }
         update();
     }

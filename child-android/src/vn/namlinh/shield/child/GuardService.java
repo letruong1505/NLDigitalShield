@@ -55,7 +55,20 @@ public class GuardService extends Service {
         handler = new Handler(Looper.getMainLooper());
         startForeground(NOTIF_ID, notification("Đang bảo vệ"));
         handler.post(tick);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try { NewApps.scan(GuardService.this, st); } catch (Exception ignored) { }
+            }
+        }).start();
+        lastAppScan = System.currentTimeMillis();
+        try {
+            appReceiver = NewApps.register(this, st);
+        } catch (Exception ignored) { }
     }
+
+    private android.content.BroadcastReceiver appReceiver;
+    private long lastAppScan = 0L;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -68,6 +81,9 @@ public class GuardService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(tick);
+        if (appReceiver != null) {
+            try { unregisterReceiver(appReceiver); } catch (Exception ignored) { }
+        }
         super.onDestroy();
     }
 
@@ -121,6 +137,12 @@ public class GuardService extends Service {
 
     // ---- Dong bo relay ----
     private void sync() throws Exception {
+        long t = System.currentTimeMillis();
+        if (t - lastAppScan > 10 * 60 * 1000L) {
+            lastAppScan = t;
+            try { NewApps.scan(this, st); } catch (Exception ignored) { }
+        }
+        NewApps.report(this, st);
         JSONObject status = new JSONObject();
         status.put("date", Store.today());
         status.put("used_minutes", st.usedSeconds() / 60);
@@ -161,6 +183,9 @@ public class GuardService extends Service {
                     lockScreen();
                 } else if ("emergency_unlock".equals(type)) {
                     st.clearParentLock();
+                } else if ("allow_app".equals(type) || "deny_app".equals(type)) {
+                    String pkg = c.optString("pkg");
+                    if (!pkg.isEmpty()) st.decideApp(pkg, "allow_app".equals(type));
                 }
                 applied = (applied + "," + id);
                 if (applied.length() > 4000) applied = applied.substring(applied.length() - 4000);
