@@ -331,7 +331,7 @@ public class MainActivity extends Activity {
         header.setPadding(dp(20), dp(30), dp(16), dp(12));
         LinearLayout titles = vbox();
         titles.setLayoutParams(weighted(1f));
-        titles.addView(text("Nam Linh Digital", 22, Theme.text(this), true));
+        titles.addView(text("Nam Linh Shield", 22, Theme.text(this), true));
         headerSub = muted("Đang tải...");
         headerSub.setPadding(0, dp(2), 0, 0);
         titles.addView(headerSub);
@@ -641,7 +641,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (data.optInt("v") != 1) {
-            Toast.makeText(this, "Mã QR không phải của Nam Linh Digital", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Mã QR không phải của Nam Linh Shield", Toast.LENGTH_LONG).show();
             return;
         }
         final String relay = data.optString("relay");
@@ -697,7 +697,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Them dien thoai cua con (app Nam Linh Digital tren Android). QR chua ma may va khoa bi mat do
+     * Them dien thoai cua con (app Nam Linh Shield tren Android). QR chua ma may va khoa bi mat do
      * dien thoai cua con tao; app phu huynh dung token da co de dang ky may nay voi relay.
      */
     private void addChildPhone(final JSONObject data) {
@@ -1117,7 +1117,7 @@ public class MainActivity extends Activity {
                         }
                         new AlertDialog.Builder(MainActivity.this)
                                 .setTitle("Mã mời: " + c.substring(0, 4) + " " + c.substring(4))
-                                .setMessage("Người thân cài app Nam Linh Digital - Phụ huynh, vào Cài đặt > Gia đình > "
+                                .setMessage("Người thân cài app Nam Linh Shield - Phụ huynh, vào Cài đặt > Gia đình > "
                                         + "Tham gia gia đình bằng mã, rồi nhập mã này. Mã dùng một lần, hết hạn sau 10 phút.")
                                 .setPositiveButton("Đóng", null)
                                 .show();
@@ -2114,7 +2114,7 @@ public class MainActivity extends Activity {
         pageBox.addView(sectionLabel("Ghép điện thoại"));
         LinearLayout pc = card(0);
         pc.addView(muted("Máy tính của con: mở trang Phụ huynh trên máy và quét mã QR. "
-                + "Điện thoại của con: cài Nam Linh Digital, vào Cài đặt phụ huynh, bấm Tạo mã QR liên kết rồi quét. "
+                + "Điện thoại của con: cài Nam Linh Shield, vào Cài đặt phụ huynh, bấm Tạo mã QR liên kết rồi quét. "
                 + "Không cần máy tính."));
         pc.addView(actionButton("Quét QR để ghép máy", Theme.PRIMARY, 0xFFFFFFFF, false, on(new Action() {
             @Override

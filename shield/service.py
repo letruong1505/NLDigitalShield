@@ -150,7 +150,7 @@ def _screenshot_tick(data_dir, cfg, state):
         return
     state["last"] = time.time()
     # Bao cho con biet truoc khi chup, dung la thong bao da hua trong quy dinh.
-    W.notify_corner("Nam Linh Digital",
+    W.notify_corner("Nam Linh Shield",
                     "Màn hình đang được chụp gửi phụ huynh theo cài đặt. Cảm ơn con.")
     caption = f"Nam Linh: {datetime.now().strftime('%H:%M %d/%m/%Y')}"
     t = threading.Thread(target=S.snap_and_send, args=(data_dir, caption), daemon=True)
@@ -173,7 +173,7 @@ def _game_quota_tick(data_dir, cfg, today, state):
     st, remaining = GQ.status(cfg["game_quota_minutes"], cfg["game_warn_minutes"], used)
     if st == "warn" and not state.get("warned"):
         state["warned"] = True
-        W.notify_corner("Nam Linh Digital",
+        W.notify_corner("Nam Linh Shield",
                         f"Còn khoảng {int(remaining // 60)} phút chơi game hôm nay. Hết giờ máy sẽ khóa.")
         logging.info("Canh bao quota game: con %d giay", remaining)
     if st == "ok":
@@ -253,7 +253,7 @@ def run(data_dir: str, once: bool = False, reason: str = "Đang chạy") -> None
                 if remaining > threshold:
                     warned = False  # duoc cong them gio thi canh bao lai o lan sau
                 elif not warned:
-                    W.notify_corner("Nam Linh Digital",
+                    W.notify_corner("Nam Linh Shield",
                                     f"Còn khoảng {int(remaining // 60)} phút dùng máy hôm nay. "
                                     "Hết giờ máy sẽ tự khóa.")
                     logging.info("Canh bao: con %d giay", remaining)

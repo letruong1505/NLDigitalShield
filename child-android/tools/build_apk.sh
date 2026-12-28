@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build va ky APK app cua con (Nam Linh Digital tren dien thoai cua con). Dung trong CI (xem .github/workflows/build-android.yml).
+# Build va ky APK app cua con (Nam Linh Shield tren dien thoai cua con). Dung trong CI (xem .github/workflows/build-android.yml).
 # Bien moi truong:
 #   ANDROID_JAR   duong dan android.jar (android-23)
 #   KEYSTORE      file .p12 de ky
@@ -29,7 +29,7 @@ cp build/res.apk build/unsigned.apk
 (cd build/dex && aapt add ../unsigned.apk classes.dex)
 zipalign -f -p 4 build/unsigned.apk build/aligned.apk
 
-OUT="$OUT_DIR/NamLinhDigital-Con-${VERSION_NAME}.apk"
+OUT="$OUT_DIR/NamLinhShield-Con-${VERSION_NAME}.apk"
 apksigner sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$KS_ALIAS" \
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --out "$OUT" build/aligned.apk
 rm -f "$OUT.idsig"

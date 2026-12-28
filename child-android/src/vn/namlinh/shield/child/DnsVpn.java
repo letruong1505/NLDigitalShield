@@ -35,7 +35,7 @@ public class DnsVpn extends VpnService implements Runnable {
         if (thread == null) {
             try {
                 Builder b = new Builder();
-                b.setSession("Nam Linh Digital - loc web");
+                b.setSession("Nam Linh Shield - loc web");
                 b.addAddress("10.111.222.1", 32);
                 b.addDnsServer(FAKE_DNS);
                 b.addRoute(FAKE_DNS, 32);

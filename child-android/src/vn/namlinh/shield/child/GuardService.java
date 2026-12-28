@@ -276,7 +276,7 @@ public class GuardService extends Service {
     private Notification notification(String text) {
         PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
         return new Notification.Builder(this)
-                .setContentTitle("Nam Linh Digital đang bảo vệ máy này")
+                .setContentTitle("Nam Linh Shield đang bảo vệ máy này")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setOngoing(true)

@@ -49,7 +49,7 @@ def checks(user_hb, sys_hb, hosts_text: str, now: float = None) -> list:
 
     if not sys_hb or now - float(sys_hb.get("ts", 0)) > SYSTEM_STALE_S:
         out.append(("Lớp bảo vệ hệ thống", False,
-                     "Chưa chạy. Cài lại Nam Linh Digital bằng quyền Administrator."))
+                     "Chưa chạy. Cài lại Nam Linh Shield bằng quyền Administrator."))
     else:
         err = sys_hb.get("error")
         out.append(("Lớp bảo vệ hệ thống", not err, err or "Đang chạy với quyền hệ thống"))

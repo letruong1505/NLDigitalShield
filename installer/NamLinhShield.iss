@@ -1,4 +1,4 @@
-; Bo cai Nam Linh Digital (Inno Setup 6).
+; Bo cai Nam Linh Shield (Inno Setup 6).
 ; Build: ISCC.exe /DMyAppVersion=1.5.0 installer\NamLinhShield.iss  (file exe phai nam o dist\NamLinhShield.exe)
 
 #ifndef MyAppVersion
@@ -7,12 +7,12 @@
 
 [Setup]
 AppId={{3decd424-2550-4ada-9bed-5d86de67e52c}
-AppName=Nam Linh Digital
+AppName=Nam Linh Shield
 SetupIconFile=..\assets\app.ico
 AppVersion={#MyAppVersion}
 AppPublisher=Cong ty TNHH Giai phap va Ung dung Cong nghe Nam Linh
 DefaultDirName={autopf}\NamLinhShield
-DefaultGroupName=Nam Linh Digital
+DefaultGroupName=Nam Linh Shield
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -21,7 +21,7 @@ OutputBaseFilename=NamLinhShield-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayName=Nam Linh Digital
+UninstallDisplayName=Nam Linh Shield
 UninstallDisplayIcon={app}\NamLinhShield.exe
 
 [Languages]
@@ -35,7 +35,7 @@ Source: "..\dist\NamLinhShield.exe"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{commonappdata}\NamLinhShield"; Permissions: users-modify
 
 [Icons]
-Name: "{group}\Nam Linh Digital"; Filename: "{app}\NamLinhShield.exe"
+Name: "{group}\Nam Linh Shield"; Filename: "{app}\NamLinhShield.exe"
 
 [Registry]
 ; Chay dich vu khi may khoi dong/dang nhap. Dich vu tu thoat neu tai khoan khong phai con (xem child_user).

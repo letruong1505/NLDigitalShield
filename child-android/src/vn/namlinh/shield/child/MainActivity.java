@@ -77,9 +77,9 @@ public class MainActivity extends Activity {
 
     // ---- Lan dau ----
     private void setupScreen() {
-        title("Nam Linh Digital cho điện thoại của con");
+        title("Nam Linh Shield cho điện thoại của con");
         text("Ứng dụng giúp phụ huynh đặt giờ dùng máy, chặn ứng dụng và trang web không phù hợp, "
-                + "và xem con dùng máy bao lâu. Con luôn thấy thông báo \"Nam Linh Digital đang bảo vệ máy này\".", MUTED);
+                + "và xem con dùng máy bao lâu. Con luôn thấy thông báo \"Nam Linh Shield đang bảo vệ máy này\".", MUTED);
         text("Ứng dụng không đọc tin nhắn, không chụp màn hình điện thoại, không ghi âm. "
                 + "Dữ liệu gửi cho phụ huynh gồm: thời gian dùng từng ứng dụng, các trang bị chặn và vị trí (nếu bật).", MUTED);
         text("Phụ huynh hãy giải thích cho con biết trước khi cài.", MUTED);
@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
     // ---- Man hinh cua con ----
     private void childScreen() {
         String state = st.state();
-        title("Nam Linh Digital");
+        title("Nam Linh Shield");
         long left = st.remainingSeconds() / 60;
         if (Rules.OK.equals(state)) big("Còn " + left + " phút hôm nay", BLUE);
         else if (Rules.OUTSIDE.equals(state)) big("Ngoài giờ được dùng máy", RED);
@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 st.pauseFor(10 * 60 * 1000L);
-                toast("Chọn Nam Linh Digital > Bật. Bảo vệ tạm dừng 10 phút để anh/chị cài đặt.");
+                toast("Chọn Nam Linh Shield > Bật. Bảo vệ tạm dừng 10 phút để anh/chị cài đặt.");
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             }
         });
@@ -184,7 +184,7 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
                 i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
                 i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Giúp con không tự gỡ Nam Linh Digital. Phụ huynh tắt được bằng mã PIN.");
+                        "Giúp con không tự gỡ Nam Linh Shield. Phụ huynh tắt được bằng mã PIN.");
                 startActivity(i);
             }
         });
@@ -214,7 +214,7 @@ public class MainActivity extends Activity {
 
         section("2. Liên kết với điện thoại phụ huynh");
         status(st.linked(), st.linked() ? "Đã liên kết" : "Chưa liên kết");
-        text("Không cần máy tính. Bấm Tạo mã QR, rồi trên app Nam Linh Digital - Phụ huynh bấm Quét QR để ghép máy "
+        text("Không cần máy tính. Bấm Tạo mã QR, rồi trên app Nam Linh Shield - Phụ huynh bấm Quét QR để ghép máy "
                 + "và quét mã này. Mã dùng một lần, hết hạn sau 10 phút.", MUTED);
         final ImageView qrView = new ImageView(this);
         qrView.setPadding(0, dp(8), 0, dp(8));
@@ -271,7 +271,7 @@ public class MainActivity extends Activity {
         button("Đổi mã PIN", new View.OnClickListener() {
             @Override public void onClick(View v) { changePin(); }
         });
-        text("Muốn gỡ ứng dụng: bấm Tạm tắt bảo vệ, tắt Quản trị thiết bị của Nam Linh Digital trong Cài đặt, "
+        text("Muốn gỡ ứng dụng: bấm Tạm tắt bảo vệ, tắt Quản trị thiết bị của Nam Linh Shield trong Cài đặt, "
                 + "rồi gỡ như ứng dụng thường.", MUTED);
         text("Mã máy: " + st.deviceId(), MUTED);
     }

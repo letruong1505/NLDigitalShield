@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="24" />
-    <application android:label="Nam Linh Digital" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
+    <application android:label="Nam Linh Shield" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
         <!-- Chinh sach Google Play: app giam sat danh rieng cho cha me phai khai bao co nay -->
         <meta-data android:name="isMonitoringTool" android:value="child_monitoring" />
         <activity android:name=".MainActivity" android:exported="true">
@@ -22,7 +22,7 @@
         </activity>
         <service android:name=".GuardService" android:exported="false" />
         <service android:name=".GuardAccessibility"
-            android:label="Nam Linh Digital"
+            android:label="Nam Linh Shield"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>

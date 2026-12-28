@@ -8,6 +8,6 @@ import android.content.Intent;
 public class AdminReceiver extends DeviceAdminReceiver {
     @Override
     public CharSequence onDisableRequested(Context c, Intent i) {
-        return "Tắt quyền này sẽ cho phép gỡ Nam Linh Digital. Hãy hỏi phụ huynh.";
+        return "Tắt quyền này sẽ cho phép gỡ Nam Linh Shield. Hãy hỏi phụ huynh.";
     }
 }

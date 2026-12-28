@@ -117,11 +117,11 @@ public class GuardAccessibility extends AccessibilityService {
         if (st == null || st.paused()) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
-        List<AccessibilityNodeInfo> hits = root.findAccessibilityNodeInfosByText("Nam Linh Digital");
+        List<AccessibilityNodeInfo> hits = root.findAccessibilityNodeInfosByText("Nam Linh Shield");
         if (hits != null && !hits.isEmpty()) {
             performGlobalAction(GLOBAL_ACTION_BACK);
             performGlobalAction(GLOBAL_ACTION_HOME);
-            Toast.makeText(this, "Cần mã PIN phụ huynh để thay đổi Nam Linh Digital", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Cần mã PIN phụ huynh để thay đổi Nam Linh Shield", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -154,7 +154,7 @@ public class GuardAccessibility extends AccessibilityService {
         box.setBackgroundColor(Color.parseColor("#EFF6FF"));
         box.setPadding(48, 48, 48, 48);
         TextView title = new TextView(this);
-        title.setText("Nam Linh Digital");
+        title.setText("Nam Linh Shield");
         title.setTextColor(Color.parseColor("#2563EB"));
         title.setTextSize(26);
         title.setGravity(Gravity.CENTER);
@@ -187,7 +187,7 @@ public class GuardAccessibility extends AccessibilityService {
         });
         box.addView(call);
         Button app = new Button(this);
-        app.setText("Mở Nam Linh Digital (phụ huynh)");
+        app.setText("Mở Nam Linh Shield (phụ huynh)");
         app.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
